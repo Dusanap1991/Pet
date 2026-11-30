@@ -147,6 +147,10 @@ export class Dog {
   mouthHint: { x: number; y: number } | null = null;
   /** Velocidades medidas en los videos (unidades/s), para que las patas no patinen. */
   photoSpeeds: { walk: number | null; run: number | null; sniff: number | null } = { walk: null, run: null, sniff: null };
+  /** Velocidad del suelo del cuadro de video que se ve ahora (estilo realista). */
+  photoGround: (() => number | null) | null = null;
+  /** Mientras sea > 0, el perro está avanzando (para no mostrar patas andando sin moverse). */
+  private movingT = 0;
   /** Giro hacia la cámara cuando está tranquilo (solo 3D): se ve de tres cuartos. */
   private turn = 0;
   /** Lo soltaron estando de frente: cae y aterriza sentado mirando hacia afuera. */
@@ -215,6 +219,7 @@ export class Dog {
       pivotX: this.grabDX,
       pivotY: this.grabDY,
       stateDur: this.stateDur,
+      moving: this.movingT > 0,
     };
   }
 
@@ -489,6 +494,7 @@ export class Dog {
     this.world = world;
     this.t += dt;
     this.stateT += dt;
+    this.movingT = Math.max(0, this.movingT - dt);
 
     this.trackCursor(dt, world);
     this.think(dt);
@@ -1028,7 +1034,8 @@ export class Dog {
       const ps = this.photoSpeeds;
       const s = this.state;
       const measured = s === 'sniff' ? ps.sniff : s === 'walk' || s === 'carry' ? ps.walk : ps.run;
-      speed = measured ?? Math.min(speed, 90);
+      // Lo mejor: la velocidad del cuadro que se ve (el video acelera y frena en cada paso).
+      speed = this.photoGround?.() ?? measured ?? Math.min(speed, 90);
     }
     const dx = this.targetX - this.x;
     const step = speed * this.scale * dt;
@@ -1040,6 +1047,7 @@ export class Dog {
     }
     this.facing = dx > 0 ? 1 : -1;
     this.x += Math.sign(dx) * step;
+    this.movingT = 0.25;
     return false;
   }
 

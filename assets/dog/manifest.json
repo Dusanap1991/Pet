@@ -15,14 +15,14 @@
     "caminar": {
       "file": "caminar.webm",
       "poster": "caminar.webp",
-      "width": 736,
-      "height": 406,
-      "frames": 183,
+      "width": 724,
+      "height": 404,
+      "frames": 44,
       "fps": 24,
       "loop": true,
-      "anchorX": 390.54059544063875,
-      "anchorY": 383.0,
-      "groundSpeed": 120.0
+      "anchorX": 390.911535376503,
+      "anchorY": 381.0,
+      "groundSpeed": 147.0
     },
     "correr": {
       "file": "correr.webm",
@@ -34,7 +34,7 @@
       "loop": true,
       "anchorX": 398.4078367881246,
       "anchorY": 376.0,
-      "groundSpeed": 264.0
+      "groundSpeed": 237.6
     },
     "sentarse": {
       "file": "sentarse.webm",
@@ -99,14 +99,14 @@
     "olfatear": {
       "file": "olfatear.webm",
       "poster": "olfatear.webp",
-      "width": 844,
-      "height": 340,
-      "frames": 81,
+      "width": 846,
+      "height": 264,
+      "frames": 58,
       "fps": 24,
       "loop": true,
-      "anchorX": 444.8055564888213,
-      "anchorY": 317.0,
-      "groundSpeed": 120.0
+      "anchorX": 444.39710171828193,
+      "anchorY": 241.0,
+      "groundSpeed": 145.2
     },
     "comer": {
       "file": "comer.webm",

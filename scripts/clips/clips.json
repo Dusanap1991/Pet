@@ -13,12 +13,12 @@
     "caminar": {
       "src": "media/clips/02-caminar.mp4",
       "start": 10.5,
-      "end": 20,
+      "end": 14.4,
       "kind": "loop",
       "treadmillTop": 0.8,
       "stabilize": true,
-      "minLen": 2,
-      "maxLen": 8
+      "minLen": 1.5,
+      "maxLen": 3.6
     },
     "correr": {
       "src": "media/clips/03-correr.mp4",
@@ -70,12 +70,12 @@
     "olfatear": {
       "src": "media/clips/09-olfatear.mp4",
       "start": 20.4,
-      "end": 28.8,
+      "end": 24.6,
       "kind": "loop",
       "treadmillTop": 0.8,
       "stabilize": true,
-      "minLen": 2,
-      "maxLen": 8
+      "minLen": 1.5,
+      "maxLen": 4
     },
     "comer": {
       "src": "media/clips/10-comer.mp4",

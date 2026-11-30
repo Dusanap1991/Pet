@@ -57,6 +57,8 @@ export interface VideoView {
   pivotY: number;
   /** Cuánto dura el estado actual (el plato de comida dura más que un premio). */
   stateDur: number;
+  /** ¿Está avanzando de verdad? Si llegó a destino, las patas no deben seguir andando. */
+  moving: boolean;
 }
 
 const WALK: DogState[] = ['walk', 'carry'];
@@ -69,6 +71,8 @@ const FADE_MS = 110;
 
 type Pose = 'stand' | 'sit' | 'lie';
 const RUN: DogState[] = ['run', 'fetch', 'chase'];
+/** Videos en que el perro avanza (filmados en una cinta). */
+const MOVING_CLIPS = new Set<ClipName>(['caminar', 'correr', 'olfatear']);
 
 export class DogVideo {
   private readonly videos = new Map<ClipName, HTMLVideoElement>();
@@ -167,6 +171,17 @@ export class DogVideo {
     return { head: this.toScreen(hx, hy), nose: this.toScreen(nx, ny) };
   }
 
+  /** Patas apoyadas en pantalla, en el cuadro actual (para pruebas). */
+  feetOnScreen(): number[] {
+    const name = this.current;
+    const f = name ? MASKS?.[name].feet?.[this.frameOf(name)] : null;
+    return f ? f.map(([x]) => this.toScreen(x, manifest.clips[name!].anchorY).x) : [];
+  }
+
+  currentFrame(): string {
+    return this.current ? `${this.current}:${this.frameOf(this.current)}` : '';
+  }
+
   /** Para la sombra: dónde está el suelo, el ancho del cuerpo y cada pata apoyada, en pantalla. */
   shadow(): { groundY: number; x0: number; x1: number; feet: { x: number; w: number }[] } | null {
     const name = this.current;
@@ -182,6 +197,22 @@ export class DogVideo {
     return { groundY: ground.y, x0: Math.min(a, b), x1: Math.max(a, b), feet };
   }
 
+  /**
+   * Velocidad del suelo en el cuadro que se ve ahora, en unidades del dibujo por
+   * segundo. El perro avanza exactamente así y las patas apoyadas quedan quietas
+   * sobre el suelo (sin efecto de cinta). 0 = todavía se está levantando: no
+   * avanza. null = no hay dato (se usa la velocidad media).
+   */
+  groundNow(): number | null {
+    const name = this.current;
+    if (!name || !this.visible) return null;
+    const v = this.videos.get(name)!;
+    if (v.paused || v.readyState < 2) return null;
+    if (!MOVING_CLIPS.has(name)) return this.transition && MOVING_CLIPS.has(this.transition.then) ? 0 : null;
+    const px = MASKS?.[name].ground?.[this.frameOf(name)] ?? manifest.clips[name].groundSpeed;
+    return px ? (px * DOG_LENGTH_UNITS) / manifest.dogLengthPx : null;
+  }
+
   /** Velocidad del suelo en los videos con cinta, en unidades del dibujo por segundo (o null si no se midió). */
   static groundSpeeds(): { walk: number | null; run: number | null; sniff: number | null } {
     const toUnits = (px: number | null | undefined): number | null => (px ? (px * DOG_LENGTH_UNITS) / manifest.dogLengthPx : null);
@@ -191,9 +222,11 @@ export class DogVideo {
 
   private target(view: VideoView): ClipName {
     if (view.state === 'eat') return 'comer';
-    if (NOSE_DOWN.includes(view.state)) return 'olfatear';
-    if (WALK.includes(view.state)) return 'caminar';
-    if (RUN.includes(view.state)) return 'correr';
+    // Sin avanzar (llegó a la pelota, el láser está quieto…), nada de patas andando en el lugar.
+    if (NOSE_DOWN.includes(view.state)) return view.moving ? 'olfatear' : 'comer';
+    if (WALK.includes(view.state)) return view.moving ? 'caminar' : 'quieto';
+    // Detenido en medio del juego (el láser se quedó quieto): contento, esperando.
+    if (RUN.includes(view.state)) return view.moving ? 'correr' : 'feliz';
     if (view.posture === 'sleep') return 'dormir';
     if (view.posture === 'lie') return 'echado';
     if (view.posture === 'sit') return 'sentado';

@@ -28,6 +28,8 @@ export interface Mask {
   feet?: number[][][];
   /** Ancho del cuerpo cerca del suelo: [x0, x1]. */
   span?: number[][];
+  /** Velocidad del suelo en cada cuadro (px/s), en los videos en que camina. */
+  ground?: number[];
 }
 
 export type MaskTable = Record<keyof typeof manifest.clips, Mask>;

@@ -7,8 +7,10 @@ Convierte los videos del perro (fondo verde) en clips con transparencia para la 
 
 Para cada clip:
   1. Quita el fondo verde (y la cinta de correr, si la hay) y le saca el reflejo verde al pelo.
-  2. Estabiliza al perro (en la cinta se va corriendo de a poco).
-  3. Si es un clip que se repite, busca el par de cuadros más parecidos para que el
+  2. Estabiliza al perro (en la cinta se va corriendo de a poco) y mide, cuadro a
+     cuadro, cuánto retroceden las patas apoyadas (la velocidad del suelo).
+  3. Si es un clip que se repite, busca (en los de cinta, solo donde el perro camina
+     sin detenerse) el par de cuadros más parecidos para que el
      salto del final al principio no se note, y funde los últimos cuadros con los primeros.
   4. Recorta al perro, lo achica y lo guarda como WebM VP9 con transparencia en
      assets/dog/, junto a un manifest.json con el punto de apoyo y el tamaño.
@@ -156,7 +158,7 @@ def clean(alpha):
 MASK_CELL = 9
 
 
-def write_mask(name, alphas):
+def write_mask(name, alphas, speeds=None):
     """Guarda en <clip>.mask.json la silueta de cada cuadro (en celdas de MASK_CELL px) y dónde
     están la cabeza (punto más alto) y la nariz (punto más adelantado de la mitad de arriba)."""
     import base64
@@ -194,7 +196,77 @@ def write_mask(name, alphas):
         json.dump({'cell': MASK_CELL, 'cols': int(cols), 'rows': int(rows), 'frames': frames,
                    'head': [[round(x, 1), round(y, 1)] for x, y in heads],
                    'nose': [[round(x, 1), round(y, 1)] for x, y in noses],
-                   'feet': feet, 'span': spans}, fh, separators=(',', ':'))
+                   'feet': feet, 'span': spans,
+                   # Velocidad del suelo en cada cuadro (px/s): la app mueve al perro justo así.
+                   **({'ground': [round(float(v), 1) for v in speeds]} if speeds is not None else {})},
+                  fh, separators=(',', ':'))
+
+
+def stance_speeds(alphas, fps):
+    """Velocidad del suelo en cada cuadro (px/s, positiva = el perro avanza): cuánto
+    retroceden las patas apoyadas del cuadro k al k+1. Es el "movimiento raíz" del
+    clip: si el perro avanza en pantalla justo a esta velocidad, las patas quedan
+    pegadas al suelo. Devuelve un valor por cuadro (el último repite el anterior)."""
+    n = len(alphas)
+    centers = []
+    for a in alphas:
+        m = a > 0.5
+        ys_, xs_ = np.nonzero(m)
+        if len(ys_) == 0:
+            centers.append([])
+            continue
+        bottom = int(np.percentile(ys_, 99.5))
+        band = m[max(0, bottom - 5): bottom + 1].any(axis=0)
+        cols = np.nonzero(band)[0]
+        cs, start = [], None
+        for c in range(len(cols)):
+            if start is None:
+                start = cols[c]
+            if c == len(cols) - 1 or cols[c + 1] - cols[c] > 3:
+                if cols[c] - start >= 3:
+                    cs.append((start + cols[c]) / 2)
+                start = None
+        centers.append(cs)
+    raw = np.full(n, np.nan)
+    near = 20 * WORK_W / 640
+    for k in range(n - 1):
+        back = []
+        for c in centers[k]:
+            if not centers[k + 1]:
+                continue
+            d = min(centers[k + 1], key=lambda q: abs(q - c)) - c
+            if abs(d) < near and d <= 0.5:
+                back.append(-d)
+        if back:
+            # Las patas que retroceden son las apoyadas; la que va al aire avanza.
+            raw[k] = float(np.median(back)) * fps
+    raw[n - 1] = raw[n - 2] if n > 1 else 0
+    idx = np.arange(n)
+    ok = ~np.isnan(raw)
+    if not ok.any():
+        return np.zeros(n)
+    filled = np.interp(idx, idx[ok], raw[ok])
+    # Mediana corta (quita saltos de un cuadro) y luego promedio.
+    med = np.array([np.median(filled[max(0, k - 2): k + 3]) for k in range(n)])
+    return smooth(med, 5)
+
+
+def walking_window(speeds, min_len):
+    """Tramo más largo en que el perro de verdad camina (sin paradas): ahí se busca la repetición."""
+    if len(speeds) == 0:
+        return 0, 0
+    moving = speeds > 0.55 * np.percentile(speeds, 80)
+    best, start = (0, len(speeds)), None
+    best_len = 0
+    for k in range(len(speeds) + 1):
+        if k < len(speeds) and moving[k]:
+            if start is None:
+                start = k
+        elif start is not None:
+            if k - start > best_len:
+                best, best_len = (start, k), k - start
+            start = None
+    return best if best_len >= min_len else (0, len(speeds))
 
 
 def smooth(values, win):
@@ -251,39 +323,10 @@ def process(name, spec, fps):
                 rgbs[k] = np.roll(rgbs[k], shift[k], axis=1)
                 alphas[k] = np.roll(alphas[k], shift[k], axis=1)
 
-    # Velocidad del suelo (cinta): cuánto retroceden las patas apoyadas de un cuadro al siguiente.
-    # Con eso el perro avanza en pantalla al mismo ritmo que sus patas y no "patina".
-    ground_speed = None
-    if spec.get('treadmillTop') is not None:
-        moves = []
-        prev = None
-        for k in range(len(alphas)):
-            m = alphas[k] > 0.5
-            ys_, xs_ = np.nonzero(m)
-            if len(ys_) == 0:
-                prev = None
-                continue
-            bottom = int(np.percentile(ys_, 99.5))
-            band = m[max(0, bottom - 5): bottom + 1].any(axis=0)
-            cols = np.nonzero(band)[0]
-            centers, start = [], None
-            for c in range(len(cols)):
-                if start is None:
-                    start = cols[c]
-                if c == len(cols) - 1 or cols[c + 1] - cols[c] > 3:
-                    centers.append((start + cols[c]) / 2)
-                    start = None
-            if prev is not None:
-                for c in centers:
-                    d = min(prev, key=lambda q: abs(q - c)) if prev else None
-                    if d is not None and abs(c - d) < 20 * WORK_W / 640:
-                        moves.append(c - d)
-            prev = centers
-        if moves:
-            back = [m for m in moves if m < -0.15]
-            if len(back) > len(moves) * 0.25:
-                ground_speed = float(-np.median(back) * fps)
-        print(f'  velocidad de la cinta: {ground_speed and round(ground_speed)} px/s')
+    # Velocidad del suelo cuadro a cuadro (solo clips en cinta).
+    speeds = stance_speeds(alphas, fps) if spec.get('treadmillTop') is not None else None
+    if speeds is not None:
+        print(f'  velocidad de la cinta: mediana {np.median(speeds):.0f} px/s (de {np.min(speeds):.0f} a {np.max(speeds):.0f})')
 
     # Repetición sin salto.
     kind = spec.get('kind', 'loop')
@@ -292,7 +335,16 @@ def process(name, spec, fps):
             np.asarray(Image.fromarray((np.dstack([rgbs[k], alphas[k][..., None] * 255])).astype(np.uint8)).resize((80, 45), Image.BILINEAR), np.float32)
             for k in range(len(frames))
         ])
-        i, j, d = best_loop(small, int(spec.get('minLen', 3) * fps), int(spec.get('maxLen', 12) * fps))
+        min_len, max_len = int(spec.get('minLen', 3) * fps), int(spec.get('maxLen', 12) * fps)
+        a, b = (0, len(frames))
+        if speeds is not None:
+            # Si el perro se detiene en algún momento del video, ese tramo no sirve para caminar:
+            # mientras está quieto la app lo seguiría moviendo y parecería una cinta.
+            a, b = walking_window(speeds, min_len + 1)
+            if (a, b) != (0, len(frames)):
+                print(f'  camina de verdad entre los cuadros {a} y {b} ({(b - a) / fps:.1f} s)')
+        i, j, d = best_loop(small[a:b], min_len, max_len)
+        i, j = i + a, j + a
         fade = min(int(fps * 0.4), i, j - i - 1)
         print(f'  repetición: cuadros {i}–{j} ({(j - i) / fps:.2f} s), diferencia {d:.1f}, fundido {fade}')
         rgbs_l = rgbs[i:j].copy()
@@ -304,6 +356,8 @@ def process(name, spec, fps):
             alphas_l[k] = alphas_l[k] * (1 - mix) + alphas[i - fade + t] * mix
         rgbs, alphas = rgbs_l, alphas_l
         bottoms = bottoms[i:j]
+        if speeds is not None:
+            speeds = speeds[i:j]
     else:
         print(f'  una vez: {len(frames) / fps:.2f} s')
 
@@ -337,7 +391,7 @@ def process(name, spec, fps):
         shutil.rmtree(tmp, ignore_errors=True)
 
     # Silueta por cuadro (para saber dónde se puede hacer clic) y puntos de la cabeza y la nariz.
-    write_mask(name, alphas[:, y0:y1, x0:x1])
+    write_mask(name, alphas[:, y0:y1, x0:x1], speeds)
 
     size = os.path.getsize(os.path.join(OUT_DIR, f'{name}.webm'))
     print(f'  → assets/dog/{name}.webm  {x1 - x0}x{y1 - y0}, {len(rgbs)} cuadros, {size / 1024:.0f} KB')
@@ -353,7 +407,7 @@ def process(name, spec, fps):
         'anchorX': float(np.mean(cx) + shift.mean() - x0),
         'anchorY': ground - y0,
         # Pixeles del video por segundo que avanza el suelo bajo las patas (solo clips en cinta).
-        'groundSpeed': ground_speed,
+        'groundSpeed': round(float(np.median(speeds)), 1) if speeds is not None else None,
     }
 
 

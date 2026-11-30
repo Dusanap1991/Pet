@@ -15,7 +15,7 @@ declare global {
   interface Window {
     pet?: PetBridge;
     /** Solo en la vista previa: acceso para pruebas. */
-    __pet?: { dog: Dog; emit: (e: PetEvent) => void; ball: () => Ball | null; reports: PetReport[]; hit: (x: number, y: number) => boolean };
+    __pet?: { dog: Dog; emit: (e: PetEvent) => void; ball: () => Ball | null; reports: PetReport[]; hit: (x: number, y: number) => boolean; video: () => DogVideo | null };
   }
 }
 
@@ -80,6 +80,7 @@ async function setStyle(style: '2d' | '3d' | 'photo'): Promise<void> {
   if (photo && !dogVideo) {
     dogVideo = new DogVideo(stage, canvas, '../assets/dog/');
     dog.photoSpeeds = DogVideo.groundSpeeds();
+    dog.photoGround = () => (photo && dogVideo ? dogVideo.groundNow() : null);
   }
   dogVideo?.setVisible(photo);
   want3d = style === '3d';
@@ -751,7 +752,7 @@ if (bridge) {
   watchBattery();
 } else {
   setupDemo(handle);
-  window.__pet = { dog, emit: handle, ball: () => ball, reports, hit: hitDog };
+  window.__pet = { dog, emit: handle, ball: () => ball, reports, hit: hitDog, video: () => dogVideo };
 }
 
 requestAnimationFrame(frame);
