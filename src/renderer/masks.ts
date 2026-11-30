@@ -19,6 +19,8 @@ import frente from '../../assets/dog/frente.mask.json';
 import bostezar from '../../assets/dog/bostezar.mask.json';
 import estirarse from '../../assets/dog/estirarse.mask.json';
 import sacudirse from '../../assets/dog/sacudirse.mask.json';
+import echarse from '../../assets/dog/echarse.mask.json';
+import pararse from '../../assets/dog/pararse.mask.json';
 import type manifest from '../../assets/dog/manifest.json';
 
 /** Silueta real del perro en cada cuadro (celdas de `cell` px) y dónde están su cabeza y su nariz. */
@@ -41,5 +43,5 @@ export type MaskTable = Record<keyof typeof manifest.clips, Mask>;
 
 export const MASKS: MaskTable = {
   quieto, caminar, correr, sentarse, sentado, levantarse, echado, dormir, olfatear, comer, feliz, ladrar,
-  colgando, frente, bostezar, estirarse, sacudirse,
+  colgando, frente, bostezar, estirarse, sacudirse, echarse, pararse,
 };

@@ -419,6 +419,8 @@ def process(name, spec, fps):
         'anchorY': ground - y0,
         # Pixeles del video por segundo que avanza el suelo bajo las patas (solo clips en cinta).
         'groundSpeed': round(float(np.median(speeds)), 1) if speeds is not None else None,
+        # Corrección de tamaño: algunos videos se generaron con el perro un poco más cerca.
+        'zoom': spec.get('zoom', 1),
     }
 
 

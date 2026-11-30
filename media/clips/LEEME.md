@@ -32,11 +32,13 @@ Photorealistic video of this exact red smooth-haired dachshund (same dog as the 
 Clips que ya están: quieto, caminar, correr, sentarse (y levantarse, que es el
 mismo al revés), sentado, echado, dormir, olfatear, comer, feliz, ladrar,
 colgando del pellejo (de frente; la mano se borra sola con `removeHand`), sentado
-de frente, bostezar, estirarse (también es la reverencia antes de jugar) y
-sacudirse.
+de frente, bostezar, estirarse (también es la reverencia antes de jugar),
+sacudirse y echarse (y pararse, que es el mismo al revés).
 
-Los que faltan, en orden de utilidad: rascarse la oreja, ladear la cabeza
-(cuando le hablas) y echarse.
+Los que faltan: rascarse la oreja y ladear la cabeza (cuando le hablas).
+
+Si un video nuevo sale con el perro más cerca o más lejos que en los demás, se
+corrige con `zoom` en clips.json (por ejemplo 0.94 = 6 % más chico).
 
 Si en el video el perro se detiene, el procesador lo detecta (en los clips en
 cinta) y usa solo el tramo en que camina; igual conviene revisar con

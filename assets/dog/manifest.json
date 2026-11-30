@@ -10,7 +10,8 @@
       "loop": true,
       "anchorX": 409.74030708411954,
       "anchorY": 406.0,
-      "groundSpeed": null
+      "groundSpeed": null,
+      "zoom": 1
     },
     "caminar": {
       "file": "caminar.webm",
@@ -22,7 +23,8 @@
       "loop": true,
       "anchorX": 390.911535376503,
       "anchorY": 381.0,
-      "groundSpeed": 147.0
+      "groundSpeed": 147.0,
+      "zoom": 1
     },
     "correr": {
       "file": "correr.webm",
@@ -34,7 +36,8 @@
       "loop": true,
       "anchorX": 398.4078367881246,
       "anchorY": 376.0,
-      "groundSpeed": 237.6
+      "groundSpeed": 237.6,
+      "zoom": 1
     },
     "sentarse": {
       "file": "sentarse.webm",
@@ -46,7 +49,8 @@
       "loop": false,
       "anchorX": 401.51740640918615,
       "anchorY": 373.0,
-      "groundSpeed": null
+      "groundSpeed": null,
+      "zoom": 1
     },
     "sentado": {
       "file": "sentado.webm",
@@ -58,7 +62,8 @@
       "loop": true,
       "anchorX": 390.4183767378012,
       "anchorY": 407.0,
-      "groundSpeed": null
+      "groundSpeed": null,
+      "zoom": 1
     },
     "levantarse": {
       "file": "levantarse.webm",
@@ -70,7 +75,8 @@
       "loop": false,
       "anchorX": 401.5174064091863,
       "anchorY": 373.0,
-      "groundSpeed": null
+      "groundSpeed": null,
+      "zoom": 1
     },
     "echado": {
       "file": "echado.webm",
@@ -82,7 +88,8 @@
       "loop": true,
       "anchorX": 370.1962203151706,
       "anchorY": 390.0,
-      "groundSpeed": null
+      "groundSpeed": null,
+      "zoom": 1
     },
     "dormir": {
       "file": "dormir.webm",
@@ -94,7 +101,8 @@
       "loop": true,
       "anchorX": 376.0061767655004,
       "anchorY": 325.0,
-      "groundSpeed": null
+      "groundSpeed": null,
+      "zoom": 1
     },
     "olfatear": {
       "file": "olfatear.webm",
@@ -106,7 +114,8 @@
       "loop": true,
       "anchorX": 444.39710171828193,
       "anchorY": 241.0,
-      "groundSpeed": 145.2
+      "groundSpeed": 145.2,
+      "zoom": 1
     },
     "comer": {
       "file": "comer.webm",
@@ -118,7 +127,8 @@
       "loop": false,
       "anchorX": 419.09359906060985,
       "anchorY": 381.0,
-      "groundSpeed": null
+      "groundSpeed": null,
+      "zoom": 1
     },
     "feliz": {
       "file": "feliz.webm",
@@ -130,7 +140,8 @@
       "loop": true,
       "anchorX": 423.7406007988448,
       "anchorY": 390.0,
-      "groundSpeed": null
+      "groundSpeed": null,
+      "zoom": 1
     },
     "ladrar": {
       "file": "ladrar.webm",
@@ -142,7 +153,8 @@
       "loop": true,
       "anchorX": 420.4065160266969,
       "anchorY": 375.0,
-      "groundSpeed": null
+      "groundSpeed": null,
+      "zoom": 1
     },
     "colgando": {
       "file": "colgando.webm",
@@ -154,7 +166,8 @@
       "loop": true,
       "anchorX": 130.40507124533303,
       "anchorY": 491.0,
-      "groundSpeed": null
+      "groundSpeed": null,
+      "zoom": 0.94
     },
     "frente": {
       "file": "frente.webm",
@@ -166,7 +179,8 @@
       "loop": true,
       "anchorX": 130.89906007419773,
       "anchorY": 437.0,
-      "groundSpeed": null
+      "groundSpeed": null,
+      "zoom": 0.94
     },
     "bostezar": {
       "file": "bostezar.webm",
@@ -178,7 +192,8 @@
       "loop": false,
       "anchorX": 121.83516333312627,
       "anchorY": 446.0,
-      "groundSpeed": null
+      "groundSpeed": null,
+      "zoom": 0.94
     },
     "estirarse": {
       "file": "estirarse.webm",
@@ -190,7 +205,8 @@
       "loop": false,
       "anchorX": 374.22904177748427,
       "anchorY": 426.0,
-      "groundSpeed": null
+      "groundSpeed": null,
+      "zoom": 0.94
     },
     "sacudirse": {
       "file": "sacudirse.webm",
@@ -202,7 +218,34 @@
       "loop": false,
       "anchorX": 390.5235703425137,
       "anchorY": 422.0,
-      "groundSpeed": null
+      "groundSpeed": null,
+      "zoom": 0.94
+    },
+    "echarse": {
+      "file": "echarse.webm",
+      "poster": "echarse.webp",
+      "width": 708,
+      "height": 450,
+      "frames": 70,
+      "fps": 24,
+      "loop": false,
+      "anchorX": 396.1466861013769,
+      "anchorY": 429.0,
+      "groundSpeed": null,
+      "zoom": 0.94
+    },
+    "pararse": {
+      "file": "pararse.webm",
+      "poster": "pararse.webp",
+      "width": 708,
+      "height": 450,
+      "frames": 70,
+      "fps": 24,
+      "loop": false,
+      "anchorX": 396.146686101377,
+      "anchorY": 430.0,
+      "groundSpeed": null,
+      "zoom": 0.94
     }
   },
   "dogLengthPx": 705,

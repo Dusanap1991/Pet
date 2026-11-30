@@ -106,7 +106,8 @@
       "kind": "loop",
       "removeHand": true,
       "minLen": 2,
-      "maxLen": 6
+      "maxLen": 6,
+      "zoom": 0.94
     },
     "frente": {
       "src": "media/clips/17-sentado-frente.mp4",
@@ -114,25 +115,44 @@
       "end": 20,
       "kind": "loop",
       "minLen": 3,
-      "maxLen": 9
+      "maxLen": 9,
+      "zoom": 0.94
     },
     "bostezar": {
       "src": "media/clips/13-14-15-bostezar-estirarse-sacudirse.mp4",
       "start": 20.5,
       "end": 22.5,
-      "kind": "once"
+      "kind": "once",
+      "zoom": 0.94
     },
     "estirarse": {
       "src": "media/clips/13-14-15-bostezar-estirarse-sacudirse.mp4",
       "start": 23.5,
       "end": 25.9,
-      "kind": "once"
+      "kind": "once",
+      "zoom": 0.94
     },
     "sacudirse": {
       "src": "media/clips/13-14-15-bostezar-estirarse-sacudirse.mp4",
       "start": 26.5,
       "end": 27.8,
-      "kind": "once"
+      "kind": "once",
+      "zoom": 0.94
+    },
+    "echarse": {
+      "src": "media/clips/18-echarse.mp4",
+      "start": 2.5,
+      "end": 5.4,
+      "kind": "once",
+      "zoom": 0.94
+    },
+    "pararse": {
+      "src": "media/clips/18-echarse.mp4",
+      "start": 2.5,
+      "end": 5.4,
+      "kind": "once",
+      "reverse": true,
+      "zoom": 0.94
     }
   }
 }

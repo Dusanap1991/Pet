@@ -74,6 +74,11 @@ const WALK: DogState[] = ['walk', 'carry'];
 const NOSE_DOWN: DogState[] = ['sniff', 'pickup', 'search'];
 /** Velocidad de algunos videos que se ven una vez (comer dura más que la animación del perro). */
 const RATE: Partial<Record<ClipName, number>> = { comer: 1.3 };
+/** Siempre cargados (los más usados); el resto se carga al necesitarlo. */
+const ALWAYS_LOADED: ClipName[] = ['quieto', 'caminar'];
+const UNLOAD_AFTER_MS = 120_000;
+/** Si un video tarda en cargar, se cambia igual pasado este tiempo. */
+const LOAD_WAIT_MS = 1500;
 /** Videos de frente: no se reflejan al darse vuelta (se verían iguales). */
 const FRONT_CLIPS = new Set<ClipName>(['colgando', 'frente']);
 /** Fundido cuando se pasa de un video a otro sin transición filmada. */
@@ -99,7 +104,15 @@ export class DogVideo {
   /** Cómo quedó ubicado el video en el último cuadro (para pasar de pantalla a video y viceversa). */
   private place = { left: 0, top: 0, k: 1, flip: false, squash: 1, tilt: 0, px: 0, py: 0 };
 
-  constructor(parent: HTMLElement, before: Element | null, base: string) {
+  /** Videos con el archivo cargado (los demás se cargan cuando hacen falta). */
+  private readonly loaded = new Set<ClipName>();
+  /** Cuándo se vio cada video por última vez (los que no se usan hace rato se descargan). */
+  private readonly lastUsed = new Map<ClipName, number>();
+  /** Video pedido que todavía está cargando: mientras tanto sigue el anterior. */
+  private pending: { name: ClipName; rate: number; since: number } | null = null;
+  private lastSweep = 0;
+
+  constructor(parent: HTMLElement, before: Element | null, private readonly base: string) {
     loadMasks();
     for (const name of Object.keys(manifest.clips) as ClipName[]) {
       const clip = manifest.clips[name];
@@ -109,14 +122,45 @@ export class DogVideo {
       v.playsInline = true;
       v.preload = 'auto';
       v.loop = clip.loop;
-      v.poster = `${base}${clip.poster}`;
-      v.src = `${base}${clip.file}`;
       v.style.width = `${clip.width}px`;
       v.style.height = `${clip.height}px`;
       v.style.visibility = 'hidden';
       v.addEventListener('ended', () => this.onEnded(name));
       parent.insertBefore(v, before);
       this.videos.set(name, v);
+    }
+    for (const name of ALWAYS_LOADED) this.load(name);
+  }
+
+  private load(name: ClipName): void {
+    if (this.loaded.has(name)) return;
+    const clip = manifest.clips[name];
+    const v = this.videos.get(name)!;
+    v.poster = `${this.base}${clip.poster}`;
+    v.src = `${this.base}${clip.file}`;
+    this.loaded.add(name);
+  }
+
+  private unload(name: ClipName): void {
+    const v = this.videos.get(name);
+    if (!v || !this.loaded.has(name)) return;
+    v.pause();
+    v.removeAttribute('src');
+    v.removeAttribute('poster');
+    v.load();
+    this.loaded.delete(name);
+  }
+
+  /**
+   * Cada video cargado ocupa memoria aunque no se vea: los que no se usan hace
+   * más de 2 minutos se descargan (se vuelven a cargar solos si hacen falta).
+   */
+  private sweep(now: number): void {
+    if (now - this.lastSweep < 10_000) return;
+    this.lastSweep = now;
+    for (const name of [...this.loaded]) {
+      if (ALWAYS_LOADED.includes(name) || name === this.current || name === this.pending?.name || name === this.transition?.then) continue;
+      if (now - (this.lastUsed.get(name) ?? 0) > UNLOAD_AFTER_MS) this.unload(name);
     }
   }
 
@@ -144,6 +188,9 @@ export class DogVideo {
       if (!on) v.pause();
       else if (name === this.current) void v.play().catch(() => {});
     }
+    // Con otro estilo no hace falta tener nada cargado.
+    if (!on) for (const name of [...this.loaded]) if (name !== this.current) this.unload(name);
+    else for (const name of ALWAYS_LOADED) this.load(name);
   }
 
   private frameOf(name: ClipName): number {
@@ -253,7 +300,7 @@ export class DogVideo {
     }
     this.waitingSince = 0;
     const px = MASKS?.[name].ground?.[this.frameOf(name)] ?? manifest.clips[name].groundSpeed;
-    return px ? (px * DOG_LENGTH_UNITS) / manifest.dogLengthPx : null;
+    return px ? ((px * DOG_LENGTH_UNITS) / manifest.dogLengthPx) * manifest.clips[name].zoom : null;
   }
 
   /** Dónde lo sostiene la mano en el video de colgar: lo alto de la cabeza (promedio de los cuadros). */
@@ -270,7 +317,8 @@ export class DogVideo {
 
   /** Distancia de la mano a las patas cuando cuelga, en unidades del dibujo (para que al soltarlo caiga desde ahí). */
   hangHeight(): number {
-    return ((manifest.clips.colgando.anchorY - this.handPoint().y) * DOG_LENGTH_UNITS) / manifest.dogLengthPx;
+    const c = manifest.clips.colgando;
+    return (((c.anchorY - this.handPoint().y) * DOG_LENGTH_UNITS) / manifest.dogLengthPx) * c.zoom;
   }
 
   /** Velocidad del suelo en los videos con cinta, en unidades del dibujo por segundo (o null si no se midió). */
@@ -307,8 +355,22 @@ export class DogVideo {
   }
 
   private play(name: ClipName, rate = 1): void {
-    if (this.current === name) return;
+    if (this.current === name) {
+      this.pending = null;
+      return;
+    }
     const next = this.videos.get(name)!;
+    this.load(name);
+    // Recién pedido: se espera a que tenga un cuadro listo (el video anterior sigue a la vista).
+    if (this.current && next.readyState < 2) {
+      const now = performance.now();
+      if (this.pending?.name !== name) this.pending = { name, rate, since: now };
+      if (now - this.pending.since < LOAD_WAIT_MS) {
+        next.preload = 'auto';
+        return;
+      }
+    }
+    this.pending = null;
     const prev = this.current ? this.videos.get(this.current) : null;
     next.playbackRate = rate;
     if (!manifest.clips[name].loop) next.currentTime = 0;
@@ -344,6 +406,10 @@ export class DogVideo {
 
   /** Coloca el video: `x, y` es el punto de apoyo en la ventana; `scale` el tamaño del perro. */
   update(view: VideoView, x: number, y: number, scale: number): void {
+    const now = performance.now();
+    if (this.pending) this.play(this.pending.name, this.pending.rate);
+    if (this.current) this.lastUsed.set(this.current, now);
+    this.sweep(now);
     const want = this.target(view);
     this.want = want;
     const dragging = view.state === 'drag' || view.state === 'fall';
@@ -357,12 +423,14 @@ export class DogVideo {
       this.play(view.hanging ? 'colgando' : 'quieto');
     } else if (!this.transition) {
       const wantPose = this.poseOf(want);
-      // De pie ↔ sentado o echado: se usa el video de sentarse o levantarse. Entre sentado
-      // y echado no hay transición filmada: basta el fundido. Sentado de frente → de pie
+      // De pie ↔ sentado o echado: se usa el video de sentarse, levantarse, echarse o
+      // pararse. Entre sentado y echado no hay transición filmada: basta el fundido. Sentado de frente → de pie
       // también va con fundido (se levanta girando hacia donde va).
       const filmed = wantPose === 'front' ? this.shownPose === 'stand' : this.shownPose !== 'front' && (wantPose === 'stand' || this.shownPose === 'stand');
       if (wantPose !== this.shownPose && filmed) {
-        const clip: ClipName = wantPose === 'stand' ? 'levantarse' : 'sentarse';
+        // Echarse y pararse tienen su propio video; sentarse y levantarse, el suyo.
+        const clip: ClipName =
+          wantPose === 'stand' ? (this.shownPose === 'lie' ? 'pararse' : 'levantarse') : wantPose === 'lie' ? 'echarse' : 'sentarse';
         this.transition = { clip, then: want };
         this.play(clip, TRANSITION_RATE);
       } else {
@@ -376,7 +444,7 @@ export class DogVideo {
 
     const name = this.current ?? 'quieto';
     const clip: Clip = manifest.clips[name];
-    const k = (DOG_LENGTH_UNITS * scale) / manifest.dogLengthPx;
+    const k = ((DOG_LENGTH_UNITS * scale) / manifest.dogLengthPx) * clip.zoom;
     const front = FRONT_CLIPS.has(name);
     const flip = view.facing === -1 && !front;
     let left = flip ? x + clip.anchorX * k : x - clip.anchorX * k;

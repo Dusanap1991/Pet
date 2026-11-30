@@ -75,7 +75,8 @@ Para Windows y macOS.
 - **Perro realista**: el estilo por defecto usa videos de un perro salchicha de
   verdad, recortados del fondo verde (quieto, caminando, trotando, olfateando,
   sentándose, sentado, levantándose, echado, durmiendo, comiendo, feliz, ladrando,
-  colgando, sentado de frente, bostezando, estirándose y sacudiéndose). Al caminar
+  colgando, sentado de frente, bostezando, estirándose, sacudiéndose, echándose y
+  parándose). Cada perro carga solo los videos que está usando. Al caminar
   avanza justo a la velocidad de sus patas en cada cuadro del video, así que no
   patina. Los videos originales y cómo agregar más están en
   [media/clips/LEEME.md](media/clips/LEEME.md).
