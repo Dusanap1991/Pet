@@ -74,7 +74,10 @@ Para Windows y macOS.
   De noche está más dormilón.
 - **Perro realista**: el estilo por defecto usa videos de un perro salchicha de
   verdad, recortados del fondo verde (quieto, caminando, trotando, olfateando,
-  sentándose, sentado, levantándose, echado, durmiendo, comiendo, feliz y ladrando). Los videos originales y cómo agregar más están en
+  sentándose, sentado, levantándose, echado, durmiendo, comiendo, feliz, ladrando,
+  colgando, sentado de frente, bostezando, estirándose y sacudiéndose). Al caminar
+  avanza justo a la velocidad de sus patas en cada cuadro del video, así que no
+  patina. Los videos originales y cómo agregar más están en
   [media/clips/LEEME.md](media/clips/LEEME.md).
 - **Estilo 3D**: en Ajustes → Estilo puedes cambiar el dibujo por un
   perro en 3D, con volumen, luz, sombra y giros reales (se pone de tres cuartos
@@ -98,6 +101,15 @@ Para Windows y macOS.
 - **Leer en voz alta** (opcional): los avisos y recordatorios se leen con la voz
   del sistema.
 - **Postura** (opcional): cada 40 minutos te recuerda enderezar la espalda.
+- **Un amigo**: en Ajustes (o en el menú Jugar) traes un segundo perro, con su
+  nombre y su pelaje. Llega y se presenta, va a saludar a tu perro, lo invita a
+  jugar y lo persigue, corre a su lado cuando sale detrás de la pelota y se echa
+  junto a él cuando descansa. Compiten por los premios: el primero que llega se
+  lo come. También se deja acariciar y levantar.
+- **Colgando del pellejo y cayendo sentado** (estilo realista): al levantarlo en
+  alto cuelga de frente desde tu cursor; al soltarlo cae sentado mirándote y sale
+  caminando. Con "siéntate" o "quieto" se sienta de frente. Además bosteza, se
+  estira y se sacude con videos propios.
 
 Todo se controla con clic derecho sobre el perro, o desde su ícono en la bandeja
 del sistema (Windows) o en la barra de menú (macOS): mostrar u ocultar, premios, foco, avisos, tamaño y

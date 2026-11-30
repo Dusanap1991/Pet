@@ -26,3 +26,15 @@ test('guarda y vuelve a leer; un archivo inexistente da los valores por defecto'
   saveSettings(file, saved);
   assert.deepEqual(loadSettings(file), saved);
 });
+
+test('el amigo: nombre limpio (o el de siempre si queda vacío) y un pelaje válido', () => {
+  assert.equal(DEFAULT_SETTINGS.friend, false);
+  const ok = sanitizeSettings({ friend: true, friendName: '  Toby   el  Grande ', friendCoat: 'cream' });
+  assert.equal(ok.friend, true);
+  assert.equal(ok.friendName, 'Toby el Grande');
+  assert.equal(ok.friendCoat, 'cream');
+  const bad = sanitizeSettings({ friend: 'sí', friendName: '   ', friendCoat: 'verde' });
+  assert.equal(bad.friend, false);
+  assert.equal(bad.friendName, DEFAULT_SETTINGS.friendName);
+  assert.equal(bad.friendCoat, DEFAULT_SETTINGS.friendCoat);
+});
