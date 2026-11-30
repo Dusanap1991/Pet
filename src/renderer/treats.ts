@@ -77,6 +77,8 @@ abstract class Item implements TreatTarget {
   landed = false;
   bounced = false;
   hidden = false;
+  /** El perro que se lo está comiendo (con dos perros, el otro ya no va). */
+  claimedBy: object | null = null;
   readonly el: HTMLDivElement;
   readonly shadow: HTMLDivElement;
   abstract readonly w: number;
@@ -255,10 +257,11 @@ export class Treats {
     }
   }
 
-  nearest(x: number): TreatTarget | null {
+  nearest(x: number, by?: object): TreatTarget | null {
     let best: Item | null = null;
     for (const t of this.list) {
       if (t.hidden || !t.landed || (t instanceof Bowl && (t as Bowl).shouldRemove(Infinity))) continue;
+      if (t.claimedBy && t.claimedBy !== by) continue;
       if (t instanceof Bowl && t.eatTime === undefined) continue;
       if (!best || Math.abs(t.x - x) < Math.abs(best.x - x)) best = t;
     }

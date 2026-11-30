@@ -29,12 +29,14 @@ export interface TreatTarget {
   eatTime?: number;
   /** Avance mientras come (0 a 1): el plato se va vaciando. */
   progress?(p: number): void;
+  /** Quién se lo está comiendo (con dos perros, el otro no va). */
+  claimedBy?: object | null;
 }
 
 export interface DogHooks {
   say(text: string, ms?: number): void;
-  /** El premio más cercano que ya está en el suelo, si hay. */
-  nearestTreat(x: number): TreatTarget | null;
+  /** El premio más cercano que ya está en el suelo y que nadie se está comiendo. */
+  nearestTreat(x: number, by: object): TreatTarget | null;
   eatTreat(t: TreatTarget): void;
   ball(): BallTarget | null;
   /** El perro agarra la pelota con la boca (o la mueve mientras la lleva). */
@@ -144,6 +146,11 @@ export class Dog {
   headHint: { x: number; y: number } | null = null;
   /** Lo llamaron ("Ven aquí"): corre hasta esta x. */
   private comeX: number | null = null;
+  /** Al llegar corriendo, hacia dónde mirar (null = al cursor). */
+  private comeFace: number | null = null;
+  /** Jugando a perseguir al otro perro: dónde está y por cuánto rato. */
+  private chaseTarget: (() => number) | null = null;
+  private chaseFor = 0;
   mouthHint: { x: number; y: number } | null = null;
   /** Velocidades medidas en los videos (unidades/s), para que las patas no patinen. */
   photoSpeeds: { walk: number | null; run: number | null; sniff: number | null } = { walk: null, run: null, sniff: null };
@@ -291,6 +298,9 @@ export class Dog {
   }
 
   private enter(state: DogState, dur = 0): void {
+    // Si lo interrumpen mientras come, el premio queda libre para el otro perro.
+    if (this.state === 'eat' && state !== 'eat' && !this.ate && this.goalTreat?.claimedBy === this) this.goalTreat.claimedBy = null;
+    if (state !== 'bow' && state !== 'chase') this.chaseTarget = null;
     this.state = state;
     this.stateT = 0;
     this.stateDur = dur;
@@ -341,16 +351,80 @@ export class Dog {
   }
 
   /** "Ven aquí": corre hasta quedar junto al cursor. */
-  comeTo(x: number): void {
+  comeTo(x: number, face: number | null = null): void {
     if (this.state === 'drag' || this.state === 'fall') return;
     const [lo, hi] = this.bounds();
     const side = x >= this.x ? 1 : -1;
     // Se detiene con la cabeza junto al cursor, no encima.
     this.comeX = clamp(x - side * 60 * this.scale, lo, hi);
+    this.comeFace = face;
     this.goalTreat = null;
     this.awayMode = false;
     this.enter('run');
     this.posture = 'stand';
+  }
+
+  // ------------------------------------------------------ con otro perro
+
+  /** Libre para hacer algo con el otro perro (no está ocupado, ni durmiendo, ni lo tienen agarrado). */
+  get free(): boolean {
+    const s = this.state;
+    return (s === 'idle' || s === 'walk' || s === 'sniff' || s === 'sit') && !this.awayMode && !this.focusMode && this.stayT <= 0;
+  }
+
+  get resting(): boolean {
+    return this.state === 'lie' || this.state === 'sleep';
+  }
+
+  /** Corriendo detrás de algo (la pelota, el láser, un premio, el cursor). */
+  get playing(): boolean {
+    const s = this.state;
+    return s === 'run' || s === 'fetch' || s === 'pickup' || s === 'carry' || s === 'chase' || s === 'bow';
+  }
+
+  get stateName(): DogState {
+    return this.state;
+  }
+
+  /** Camina tranquilo hasta `x`. */
+  walkTo(x: number): void {
+    const [lo, hi] = this.bounds();
+    this.targetX = clamp(x, lo, hi);
+    this.enter('walk');
+  }
+
+  /** Mira hacia `x` y mueve la cola (saludo). */
+  greet(x: number): void {
+    this.facing = x >= this.x ? 1 : -1;
+    this.enter('happy', 1.8);
+    this.spawnHeart();
+  }
+
+  /** Se queda mirando algo un momento (por ejemplo, al otro perro cuando lo levantas). */
+  watch(x: number): void {
+    if (this.state !== 'idle' && this.state !== 'walk' && this.state !== 'sniff' && this.state !== 'sit') return;
+    this.facing = x >= this.x ? 1 : -1;
+    if (this.state !== 'sit') this.enter('alert', 1.2);
+  }
+
+  /** Reverencia de juego y a perseguir lo que diga `target` por unos segundos. */
+  playChase(target: () => number, seconds: number): void {
+    this.enter('bow', 0.8);
+    this.chaseTarget = target;
+    this.chaseFor = seconds;
+    this.playT = 0;
+    this.facing = target() >= this.x ? 1 : -1;
+  }
+
+  /** Se echa a descansar un rato. */
+  rest(seconds: number): void {
+    this.enter('lie', seconds);
+  }
+
+  /** Durante el foco del otro perro: también descansa (sin decir nada). */
+  setFocus(on: boolean): void {
+    this.focusMode = on;
+    if (!on && this.resting) this.enter('idle', rand(1, 2));
   }
 
   /** Durante la rutina de estiramiento: se estira o se queda tranquilo a tu lado. */
@@ -619,7 +693,8 @@ export class Dog {
           if (this.moveToward(dt, 200)) {
             this.comeX = null;
             const w = this.world;
-            if (w.cursorKnown) this.facing = w.cursorX >= this.x ? 1 : -1;
+            if (this.comeFace !== null) this.facing = this.comeFace >= this.x ? 1 : -1;
+            else if (w.cursorKnown) this.facing = w.cursorX >= this.x ? 1 : -1;
             this.enter('happy', 1.4);
             this.spawnHeart();
           }
@@ -627,6 +702,14 @@ export class Dog {
         }
         if (!treat) {
           this.enter('idle', 1);
+          break;
+        }
+        if (treat.claimedBy && treat.claimedBy !== this) {
+          // El otro perro llegó primero.
+          this.goalTreat = null;
+          this.facing = treat.x >= this.x ? 1 : -1;
+          if (Math.random() < 0.4) this.hooks.say(Math.random() < 0.5 ? '¡Oye! 😤' : '¡Era mío! 🥺', 1800);
+          this.enter('alert', 0.7);
           break;
         }
         const reach = MOUTH_REACH * this.scale;
@@ -637,6 +720,7 @@ export class Dog {
         if (this.targetX < lo || this.targetX > hi) this.targetX = treat.x + side * reach;
         if (this.moveToward(dt, 175)) {
           this.facing = treat.x >= this.x ? 1 : -1;
+          treat.claimedBy = this;
           this.enter('eat', treat.eatTime ?? 1.9);
         }
         break;
@@ -725,7 +809,8 @@ export class Dog {
 
       case 'bow':
         // Reverencia de juego antes de salir corriendo.
-        if (this.world.cursorKnown) this.facing = this.world.cursorX >= this.x ? 1 : -1;
+        if (this.chaseTarget) this.facing = this.chaseTarget() >= this.x ? 1 : -1;
+        else if (this.world.cursorKnown) this.facing = this.world.cursorX >= this.x ? 1 : -1;
         if (this.stateT >= this.stateDur) {
           this.playT = 0;
           this.slowT = 0;
@@ -753,6 +838,21 @@ export class Dog {
           this.hooks.played();
           this.enter('happy', 1.4);
           this.spawnHeart();
+          break;
+        }
+        if (this.chaseTarget) {
+          // Persigue al otro perro: se le pega por detrás un rato y después mueve la cola.
+          if (this.playT > this.chaseFor) {
+            this.enter('happy', 1.4);
+            this.spawnHeart();
+            break;
+          }
+          const tx = this.chaseTarget();
+          const side = tx >= this.x ? 1 : -1;
+          const [lo, hi] = this.bounds();
+          this.targetX = clamp(tx - side * 95 * this.scale, lo, hi);
+          this.moveToward(dt, 230);
+          if (Math.abs(this.targetX - this.x) < 4 * this.scale) this.facing = side;
           break;
         }
         // Se aburre si dejas el mouse quieto, si lo subes lejos del suelo o tras un rato.
@@ -908,7 +1008,7 @@ export class Dog {
   /** Si hay un premio en el suelo, se pone alerta y va por él. */
   private noticeTreat(): boolean {
     if (this.stayT > 0) return false;
-    const treat = this.hooks.nearestTreat(this.x);
+    const treat = this.hooks.nearestTreat(this.x, this);
     if (!treat) return false;
     this.goalTreat = treat;
     this.enter('alert', 0.5);

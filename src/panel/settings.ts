@@ -28,6 +28,9 @@ interface PanelSettings {
   showTimer: boolean;
   speak: boolean;
   postureReminders: boolean;
+  friend: boolean;
+  friendName: string;
+  friendCoat: string;
 }
 
 const set = (patch: Partial<PanelSettings>): Promise<unknown> => panel().invoke('settings:set', patch);
@@ -38,9 +41,11 @@ const lead = $<HTMLSelectElement>('meetingLeadMin');
 const status = $<HTMLParagraphElement>('calendar-status');
 const checks = [
   'sound', 'deviceAlerts', 'taskNudges', 'quietInMeetings', 'shortcuts', 'endOfDay', 'weeklySummary', 'lateNight', 'eyeBreaks', 'costumes',
-  'dailyQuote', 'showTimer', 'speak', 'postureReminders',
+  'dailyQuote', 'showTimer', 'speak', 'postureReminders', 'friend',
 ] as const;
 const coat = $<HTMLSelectElement>('coat');
+const friendName = $<HTMLInputElement>('friendName');
+const friendCoat = $<HTMLSelectElement>('friendCoat');
 const style = $<HTMLSelectElement>('style');
 const waterGoal = $<HTMLSelectElement>('waterGoal');
 const endTime = $<HTMLInputElement>('endOfDayTime');
@@ -63,6 +68,10 @@ async function load(): Promise<void> {
   for (const key of checks) $<HTMLInputElement>(key).checked = s[key];
   if (coat.options.length === 0) for (const [id, label] of s.coats) coat.add(new Option(label, id));
   coat.value = s.coat;
+  if (friendCoat.options.length === 0) for (const [id, label] of s.coats) friendCoat.add(new Option(label, id));
+  friendCoat.value = s.friendCoat;
+  if (document.activeElement !== friendName) friendName.value = s.friendName;
+  friendName.disabled = friendCoat.disabled = !s.friend;
   style.value = s.style;
   if (waterGoal.options.length === 0) for (const n of s.waterGoals) waterGoal.add(new Option(String(n), String(n)));
   waterGoal.value = String(s.waterGoal);
@@ -81,6 +90,8 @@ async function load(): Promise<void> {
 
 name.addEventListener('change', () => void set({ name: name.value }));
 coat.addEventListener('change', () => void set({ coat: coat.value }));
+friendName.addEventListener('change', () => void set({ friendName: friendName.value }));
+friendCoat.addEventListener('change', () => void set({ friendCoat: friendCoat.value }));
 style.addEventListener('change', () => void set({ style: style.value }));
 waterGoal.addEventListener('change', () => void set({ waterGoal: Number(waterGoal.value) }));
 endTime.addEventListener('change', () => void set({ endOfDayTime: endTime.value }));

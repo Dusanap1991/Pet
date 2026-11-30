@@ -106,6 +106,23 @@ export class DogVideo {
     }
   }
 
+  /** Filtro de color (el amigo usa el mismo video con otro pelaje). */
+  setFilter(filter: string): void {
+    for (const v of this.videos.values()) v.style.filter = filter;
+  }
+
+  /** Saca los videos de la página (cuando se va el amigo). */
+  destroy(): void {
+    for (const v of this.videos.values()) {
+      v.pause();
+      v.removeAttribute('src');
+      v.load();
+      v.remove();
+    }
+    this.videos.clear();
+    this.current = null;
+  }
+
   setVisible(on: boolean): void {
     this.visible = on;
     for (const [name, v] of this.videos) {

@@ -24,7 +24,11 @@ export type PetEvent =
   | { type: 'water' }
   | { type: 'reminder'; text: string }
   | { type: 'notice'; text: string }
-  | { type: 'settings'; size: PetSize; sound: boolean; name: string; coat: Coat; outfit: Outfit; style: DogStyle; speak: boolean }
+  | {
+      type: 'settings'; size: PetSize; sound: boolean; name: string; coat: Coat; outfit: Outfit; style: DogStyle; speak: boolean;
+      /** El segundo perro (o null si no hay). */
+      friend: { name: string; coat: Coat } | null;
+    }
   | { type: 'eyes' }
   | { type: 'stretch' }
   | { type: 'ambient'; kind: Ambient }

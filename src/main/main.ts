@@ -640,12 +640,16 @@ function registerPanelHandlers(): void {
     showTimer: settings.showTimer,
     speak: settings.speak,
     postureReminders: settings.postureReminders,
+    friend: settings.friend,
+    friendName: settings.friendName,
+    friendCoat: settings.friendCoat,
   }));
   handle('settings:set', ['settings'], (patch) => {
     if (typeof patch !== 'object' || patch === null) return false;
     const allowed = [
       'name', 'sound', 'calendarUrl', 'meetingLeadMin', 'dropFolder', 'deviceAlerts', 'taskNudges', 'quietInMeetings',
       'shortcuts', 'endOfDay', 'endOfDayTime', 'weeklySummary', 'lateNight', 'eyeBreaks', 'weatherCity', 'costumes', 'coat', 'style', 'waterGoal', 'dailyQuote', 'showTimer', 'speak', 'postureReminders',
+      'friend', 'friendName', 'friendCoat',
     ];
     const picked = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
     const next = sanitizeSettings({ ...settings, ...picked });
@@ -926,7 +930,7 @@ function trayImage(): Electron.NativeImage {
 function updateSettings(patch: Partial<Settings>): void {
   settings = { ...settings, ...patch };
   saveSettings(settingsFile, settings);
-  if (['size', 'sound', 'name', 'coat', 'costumes', 'weatherPlace', 'style', 'speak'].some((k) => k in patch)) sendSettings();
+  if (['size', 'sound', 'name', 'coat', 'costumes', 'weatherPlace', 'style', 'speak', 'friend', 'friendName', 'friendCoat'].some((k) => k in patch)) sendSettings();
   for (const w of Object.values(panels)) if (w && !w.isDestroyed()) w.webContents.send('settings:changed');
   refreshTray();
 }
@@ -934,7 +938,10 @@ function updateSettings(patch: Partial<Settings>): void {
 function sendSettings(): void {
   const south = isSouthern(Intl.DateTimeFormat().resolvedOptions().timeZone, settings.weatherPlace?.lat);
   const outfit = settings.costumes ? outfitFor(new Date(), south) : null;
-  send({ type: 'settings', size: settings.size, sound: settings.sound, name: settings.name, coat: settings.coat, outfit, style: settings.style, speak: settings.speak });
+  send({
+    type: 'settings', size: settings.size, sound: settings.sound, name: settings.name, coat: settings.coat, outfit, style: settings.style, speak: settings.speak,
+    friend: settings.friend ? { name: settings.friendName, coat: settings.friendCoat } : null,
+  });
 }
 
 function sendMood(force = false): void {
@@ -1179,6 +1186,10 @@ function buildMenu(): Menu {
           : { label: '🎾 Pelota', click: () => setBall(true) },
         { label: '🔴 Puntero láser (30 s)', click: () => send({ type: 'laser', seconds: 30 }) },
         { label: '🌧️ Lluvia de premios (20 s)', click: () => send({ type: 'treatRain', seconds: 20 }) },
+        { type: 'separator' },
+        settings.friend
+          ? { label: `👋 Despedir a ${settings.friendName}`, click: () => updateSettings({ friend: false }) }
+          : { label: `🐕 Traer a ${settings.friendName} (un amigo para jugar)`, click: () => updateSettings({ friend: true }) },
       ],
     },
     { label: tasks.pending.length ? `Mi día (${tasks.pending.length} pendientes)…` : 'Mi día…', click: () => openPanel('day') },

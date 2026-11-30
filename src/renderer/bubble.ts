@@ -30,6 +30,10 @@ export class Bubble {
     this.hideAt = 0;
   }
 
+  destroy(): void {
+    this.el.remove();
+  }
+
   /** `headX`/`headTop` en píxeles de la ventana. */
   update(now: number, headX: number, headTop: number, viewportW: number): void {
     if (!this.shown) return;

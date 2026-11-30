@@ -1,12 +1,11 @@
-import { SIZE_SCALE, type PetBridge, type PetEvent, type PetReport, type PetSize } from '../shared/types';
+import { SIZE_SCALE, type Coat, type DogStyle, type PetBridge, type PetEvent, type PetReport, type PetSize } from '../shared/types';
 import { Ball } from './ball';
-import type { Dog3D } from './dog3d/dog3d';
-import { DogVideo } from './dogvideo';
-import { Bubble } from './bubble';
+import type { DogVideo } from './dogvideo';
+import { DogView } from './dogview';
+import { FRIEND_SIZE, Friend } from './friend';
 import { TimerPill } from './timer';
 import { DEMO_TASKBAR, setupDemo } from './demo';
-import { Dog, type World } from './dog/dog';
-import { Fx } from './fx';
+import { type Dog, type DogHooks, type World } from './dog/dog';
 import { bark, setAmbient } from './sound';
 import { STR } from './strings';
 import { FOOD_NAME, Treats, type TreatKind } from './treats';
@@ -15,118 +14,37 @@ declare global {
   interface Window {
     pet?: PetBridge;
     /** Solo en la vista previa: acceso para pruebas. */
-    __pet?: { dog: Dog; emit: (e: PetEvent) => void; ball: () => Ball | null; reports: PetReport[]; hit: (x: number, y: number) => boolean; video: () => DogVideo | null };
+    __pet?: {
+      dog: Dog; emit: (e: PetEvent) => void; ball: () => Ball | null; reports: PetReport[]; hit: (x: number, y: number) => boolean;
+      video: () => DogVideo | null; friend: () => Friend | null;
+    };
   }
 }
-
-// Caja del lienzo en unidades del perro; el origen es su punto de apoyo en el suelo.
-const BOX_W = 330;
-const BOX_H = 300;
-const ORIGIN_X = 160;
-const ORIGIN_Y = 210;
 
 const bridge = window.pet;
 const demo = !bridge;
 const stage = document.getElementById('stage') as HTMLDivElement;
 const canvas = document.getElementById('dog') as HTMLCanvasElement;
-const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
 
-/** Perro en 3D: lienzo WebGL debajo del lienzo 2D (que sigue dibujando corazones, "z", gotas…). */
-let dog3d: Dog3D | null = null;
-let canvas3d: HTMLCanvasElement | null = null;
-let want3d = false;
-let loading3d = false;
-
-/** ¿El punto cae sobre el perro? En el estilo realista se usa la silueta del video. */
+/** ¿El punto cae sobre alguno de los perros? */
 function hitDog(x: number, y: number): boolean {
-  return photo && dogVideo ? dogVideo.hitTest(x, y) : dog.hitTest(x, y);
+  return !!viewAt(x, y);
 }
 
-/** Sombra del perro realista: una suave bajo el cuerpo y una más oscura bajo cada pata apoyada. */
-function drawVideoShadow(v: DogVideo): void {
-  const sh = v.shadow();
-  if (!sh) return;
-  const lift = Math.max(0, world.floorY - dog.y);
-  const air = Math.min(1, lift / (110 * scale));
-  if (air >= 1) return;
-  const fade = 1 - air;
-  const gy = world.floorY - dog.y + 1.5 * scale;
-  const soft = (cx: number, rx: number, ry: number, alpha: number): void => {
-    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    g.addColorStop(0, `rgba(30,22,16,${alpha})`);
-    g.addColorStop(0.55, `rgba(30,22,16,${alpha * 0.55})`);
-    g.addColorStop(1, 'rgba(30,22,16,0)');
-    ctx.save();
-    ctx.translate(cx - dog.x, gy);
-    ctx.scale(rx, ry);
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(0, 0, 1, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  };
-  const width = Math.max(20 * scale, sh.x1 - sh.x0);
-  soft((sh.x0 + sh.x1) / 2, (width / 2) * (1.08 - 0.25 * air), 9 * scale * (1 - 0.3 * air), 0.26 * fade);
-  for (const f of sh.feet) soft(f.x, Math.max(6 * scale, f.w * 0.9), 2.8 * scale, 0.32 * fade);
+/** El perro bajo el punto: primero el tuyo (está adelante), después el amigo. */
+function viewAt(x: number, y: number): DogView | null {
+  if (mainView.hit(x, y)) return mainView;
+  if (friend && !friend.leaving && friend.view.hit(x, y)) return friend.view;
+  return null;
 }
 
-/** Perro realista: videos de un perro de verdad, debajo del lienzo 2D. */
-let dogVideo: DogVideo | null = null;
-let photo = false;
+let style: DogStyle = '2d';
+const look: { coat: Coat; outfit: 'santa' | 'witch' | 'scarf' | null } = { coat: 'red', outfit: null };
 
-async function setStyle(style: '2d' | '3d' | 'photo'): Promise<void> {
-  photo = style === 'photo';
-  dog.photo = photo;
-  if (photo && !dogVideo) {
-    dogVideo = new DogVideo(stage, canvas, '../assets/dog/');
-    dog.photoSpeeds = DogVideo.groundSpeeds();
-    dog.photoGround = () => (photo && dogVideo ? dogVideo.groundNow() : null);
-  }
-  dogVideo?.setVisible(photo);
-  want3d = style === '3d';
-  dog.style3d = want3d && !!dog3d;
-  if (!want3d) {
-    if (canvas3d) canvas3d.style.display = 'none';
-    return;
-  }
-  if (dog3d) {
-    canvas3d!.style.display = '';
-    dog.style3d = true;
-    return;
-  }
-  if (loading3d) return;
-  loading3d = true;
-  try {
-    const { Dog3D } = await import('./dog3d/dog3d');
-    canvas3d = document.createElement('canvas');
-    canvas3d.id = 'dog3d';
-    stage.insertBefore(canvas3d, canvas);
-    dog3d = new Dog3D(canvas3d);
-    dog3d.setLook(look.coat, look.outfit);
-    sizeCanvas();
-    dog.style3d = want3d;
-    if (!want3d) canvas3d.style.display = 'none';
-  } catch (err) {
-    // Sin WebGL (o si algo falla): se queda el dibujo 2D.
-    console.error('No se pudo iniciar el 3D:', err);
-    canvas3d?.remove();
-    canvas3d = null;
-    dog3d = null;
-    dog.style3d = false;
-  } finally {
-    loading3d = false;
-  }
-}
-
-const look: { coat: string; outfit: 'santa' | 'witch' | 'scarf' | null } = { coat: 'red', outfit: null };
-
-const fx = new Fx();
 const timerPill = new TimerPill(stage);
 const treats = new Treats(stage);
-const bubble = new Bubble(stage);
 
 let scale = SIZE_SCALE.m;
-let dpr = 1;
 let soundOn = false;
 /** Leer los avisos en voz alta. */
 let speakOn = false;
@@ -229,24 +147,54 @@ function report(kind: PetReport): void {
 
 const world: World = { width: 0, floorY: 0, cursorX: -9999, cursorY: -9999, cursorKnown: false };
 
-const dog = new Dog(scale, fx, {
-  say: (text, ms) => bubble.say(text, ms),
-  nearestTreat: (x) => treats.nearest(x),
-  eatTreat: (t) => {
-    const kind = treats.kindOf(t);
-    const fromRain = treats.isRain(t);
-    treats.remove(t);
-    if (fromRain && rain) rain.score++;
-    else if (!fromRain) onAte(kind);
-  },
-  hiddenTreat: () => treats.hiddenOne(),
-  revealTreat: (t) => treats.reveal(t),
-  laser: () => (laserUntil > performance.now() && world.cursorKnown ? { x: laserX } : null),
-  ball: () => ball,
-  carryBall: (x, y) => ball?.carry(x, y),
-  dropBall: (vx) => ball?.drop(vx),
-  played: () => onFetched(),
-});
+/** Lo que un perro puede hacer con lo que hay en pantalla (premios, láser, pelota). */
+function hooksFor(isFriend: boolean): (v: DogView) => DogHooks {
+  return (v) => ({
+    say: (text, ms) => v.bubble.say(text, ms),
+    nearestTreat: (x, by) => treats.nearest(x, by),
+    eatTreat: (t) => {
+      const kind = treats.kindOf(t);
+      const fromRain = treats.isRain(t);
+      treats.remove(t);
+      if (fromRain && rain) rain.score++;
+      else if (!fromRain) onAte(kind, isFriend ? v : null);
+    },
+    // Esconder premios y la pelota son juegos con tu perro; el amigo lo acompaña.
+    hiddenTreat: () => (isFriend ? null : treats.hiddenOne()),
+    revealTreat: (t) => treats.reveal(t),
+    laser: () => (laserUntil > performance.now() && world.cursorKnown ? { x: laserX } : null),
+    ball: () => (isFriend ? null : ball),
+    carryBall: (x, y) => ball?.carry(x, y),
+    dropBall: (vx) => ball?.drop(vx),
+    played: () => (isFriend ? undefined : onFetched()),
+  });
+}
+
+const mainView = new DogView(stage, canvas, scale, hooksFor(false));
+const dog = mainView.dog;
+const fx = mainView.fx;
+const bubble = mainView.bubble;
+
+/** El segundo perro (si lo trajiste). */
+let friend: Friend | null = null;
+
+function setFriend(want: { name: string; coat: Coat } | null): void {
+  if (want && (!friend || friend.leaving)) {
+    friend?.view.destroy();
+    friend = new Friend(stage, scale, want.name, hooksFor(true));
+    friend.view.setLook(want.coat, look.outfit);
+    void friend.view.setStyle(style);
+    friend.view.size();
+    friend.dog.night = dog.night;
+    friend.arrive(world, dog, performance.now());
+  } else if (want && friend) {
+    friend.name = want.name;
+    friend.view.setLook(want.coat, look.outfit);
+  } else if (!want && friend && !friend.leaving) {
+    friend.leave(performance.now());
+  }
+}
+
 
 /** Ladra (si el sonido está activado) y muestra el mensaje. */
 function remind(text: string, ms?: number): void {
@@ -279,24 +227,14 @@ function measure(): void {
 }
 
 function sizeCanvas(): void {
-  dpr = window.devicePixelRatio || 1;
-  const w = BOX_W * scale;
-  const h = BOX_H * scale;
-  canvas.style.width = `${w}px`;
-  canvas.style.height = `${h}px`;
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
-  if (dog3d && canvas3d) {
-    canvas3d.style.width = `${w}px`;
-    canvas3d.style.height = `${h}px`;
-    dog3d.resize({ w: BOX_W, h: BOX_H, originX: ORIGIN_X, originY: ORIGIN_Y }, scale, dpr);
-  }
+  mainView.size();
+  friend?.view.size();
 }
 
 function setSize(size: PetSize): void {
   scale = SIZE_SCALE[size] ?? SIZE_SCALE.m;
-  dog.setScale(scale);
-  sizeCanvas();
+  mainView.setScale(scale);
+  friend?.view.setScale(scale * FRIEND_SIZE);
 }
 
 function handle(e: PetEvent): void {
@@ -308,9 +246,11 @@ function handle(e: PetEvent): void {
       break;
     case 'away':
       dog.onAway();
+      friend?.dog.onAway();
       break;
     case 'back':
       dog.onBack(e.awaySec, STR.welcomeBack);
+      friend?.dog.onBack(e.awaySec, '¡Volviste! 🐾');
       break;
     case 'break-due':
       remind(STR.breakDue(e.minutes));
@@ -318,9 +258,11 @@ function handle(e: PetEvent): void {
       break;
     case 'focus-start':
       dog.focusStart(STR.focusStart(e.minutes));
+      friend?.dog.setFocus(true);
       break;
     case 'focus-end':
       dog.focusEnd(e.completed ? STR.focusEnd(e.minutes) : null);
+      friend?.dog.setFocus(false);
       break;
     case 'treat': {
       const kind = e.kind ?? TREAT_KINDS[Math.floor(Math.random() * TREAT_KINDS.length)];
@@ -379,11 +321,13 @@ function handle(e: PetEvent): void {
       setSize(e.size);
       soundOn = e.sound;
       speakOn = e.speak;
-      dog.setLook(e.coat, e.outfit);
       look.coat = e.coat;
       look.outfit = e.outfit;
-      dog3d?.setLook(e.coat, e.outfit);
-      void setStyle(e.style);
+      mainView.setLook(e.coat, e.outfit);
+      style = e.style;
+      void mainView.setStyle(e.style);
+      if (friend && !friend.leaving) void friend.view.setStyle(e.style);
+      setFriend(e.friend ?? null);
       break;
     case 'eyes':
       // Regla 20-20-20: el globo se queda los 20 segundos y después da las gracias.
@@ -410,6 +354,7 @@ function handle(e: PetEvent): void {
       break;
     case 'mood':
       dog.setMood(e.joy, e.food);
+      friend?.dog.setMood(e.joy, e.food);
       break;
     case 'ball':
       if (e.out && !ball) {
@@ -426,17 +371,20 @@ function handle(e: PetEvent): void {
 }
 
 /** Se comió algo: cada cosa llena distinto; la salchicha es su favorita. */
-function onAte(kind: TreatKind | 'meal'): void {
+function onAte(kind: TreatKind | 'meal', by: DogView | null = null): void {
   if (kind === 'meal') {
     report('meal');
-    dog.remind('¡Qué rico! Quedé lleno 😋', 4000);
+    if (by) by.bubble.say('¡Qué rico! 😋', 3000);
+    else dog.remind('¡Qué rico! Quedé lleno 😋', 4000);
     return;
   }
   report(`treat-${kind}` as PetReport);
   if (kind === 'sausage') {
-    dog.remind('¡Salchicha! ¡Mi favorita! 🌭', 3500);
-    const h = dog.headOffset();
-    for (let i = 0; i < 3; i++) fx.heart(h.x, h.y - 22 * scale, scale);
+    const v = by ?? mainView;
+    if (by) by.bubble.say('¡Salchicha! 🌭', 2500);
+    else dog.remind('¡Salchicha! ¡Mi favorita! 🌭', 3500);
+    const h = v.dog.headOffset();
+    for (let i = 0; i < 3; i++) v.fx.heart(h.x, h.y - 22 * v.dog.scale, v.dog.scale);
   }
 }
 
@@ -472,7 +420,9 @@ function finishTreatRain(): void {
     // Sin almacenamiento: no hay récord.
   }
   report('play');
-  remind(score > best && best > 0 ? `🏆 ¡Récord! Atrapé ${score} premios` : `¡Atrapé ${score} premio${score === 1 ? '' : 's'}!${best ? ` (récord: ${Math.max(best, score)})` : ''}`, 5000);
+  const we = friend && !friend.leaving;
+  const caught = we ? `Atrapamos ${score} premio${score === 1 ? '' : 's'}` : `Atrapé ${score} premio${score === 1 ? '' : 's'}`;
+  remind(score > best && best > 0 ? `🏆 ¡Récord! ${caught}` : `¡${caught}!${best ? ` (récord: ${Math.max(best, score)})` : ''}`, 5000);
 }
 
 /** Premios al azar para "sorpresa". */
@@ -545,6 +495,8 @@ function farSpot(): number {
 let pressing = false;
 let dragging = false;
 let holdingBall = false;
+/** El perro que agarraste o al que le hiciste clic. */
+let pressed: DogView = mainView;
 let pressX = 0;
 let pressY = 0;
 let interactive = false;
@@ -564,7 +516,7 @@ window.addEventListener('pointermove', (e) => {
   if (holdingBall && ball) ball.dragTo(e.clientX, e.clientY, world.floorY);
   if (pressing && !dragging && Math.hypot(e.clientX - pressX, e.clientY - pressY) > 6) {
     dragging = true;
-    dog.grab(pressX, pressY);
+    pressed.dog.grab(pressX, pressY);
     bridge?.setDragging(true);
   }
 });
@@ -580,12 +532,14 @@ window.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     return;
   }
-  if (!hitDog(e.clientX, e.clientY)) return;
+  const view = viewAt(e.clientX, e.clientY);
+  if (!view) return;
   if (e.button === 2) {
     bridge?.showMenu();
     return;
   }
   if (e.button !== 0) return;
+  pressed = view;
   pressing = true;
   dragging = false;
   pressX = e.clientX;
@@ -602,8 +556,13 @@ function endPress(): void {
   }
   if (!pressing) return;
   if (dragging) {
-    dog.release();
+    pressed.dog.release();
     bridge?.setDragging(false);
+  } else if (pressed !== mainView) {
+    // El amigo solo se deja querer: los avisos y rutinas son cosa de tu perro.
+    pressed.bubble.dismiss();
+    pressed.dog.pet();
+    report('pet');
   } else {
     if (routine) {
       stopRoutine(false);
@@ -635,11 +594,11 @@ window.addEventListener('pointerup', endPress);
 window.addEventListener('pointercancel', endPress);
 window.addEventListener('blur', endPress);
 
-/** Decide si la ventana debe atrapar clics: solo cuando el cursor está sobre el perro. */
+/** Decide si la ventana debe atrapar clics: solo cuando el cursor está sobre un perro o la pelota. */
 function updateInteractivity(dt: number): void {
-  const overDog = world.cursorKnown && hitDog(world.cursorX, world.cursorY);
+  const under = world.cursorKnown ? viewAt(world.cursorX, world.cursorY) : null;
   const overBall = world.cursorKnown && !!ball && ball.hitTest(world.cursorX, world.cursorY);
-  const over = overDog || overBall;
+  const over = !!under || overBall;
   const want = pressing || holdingBall || over;
   if (want !== interactive) {
     interactive = want;
@@ -653,12 +612,12 @@ function updateInteractivity(dt: number): void {
   lastCursorY = world.cursorY;
   strokeCooldown = Math.max(0, strokeCooldown - dt);
   strokeAcc = Math.max(0, strokeAcc - 90 * dt);
-  if (overDog && !pressing && !holdingBall && moved < 200) {
+  if (under && !pressing && !holdingBall && moved < 200) {
     strokeAcc += moved;
     if (strokeAcc > 240 && strokeCooldown === 0) {
       strokeAcc = 0;
       strokeCooldown = 2.5;
-      dog.pet();
+      under.dog.pet();
       report('pet');
     }
   }
@@ -671,48 +630,42 @@ let last = performance.now();
 function frame(now: number): void {
   requestAnimationFrame(frame);
   const elapsed = (now - last) / 1000;
-  // Con el perro quieto no hace falta dibujar a 60 cuadros por segundo.
+  // Con los perros quietos no hace falta dibujar a 60 cuadros por segundo.
   // (Las "z" del sueño flotan despacio: no justifican subir el ritmo.)
-  const busy = treats.active || laserUntil > now || pressing || holdingBall || (ball?.moving ?? false) || (fx.active && !dog.sleeping);
+  const f = friend?.dog;
+  const busy = treats.active || laserUntil > now || pressing || holdingBall || (ball?.moving ?? false) ||
+    (fx.active && !dog.sleeping) || (!!friend && friend.view.fx.active && !f!.sleeping);
+  const sleeping = dog.sleeping && (!f || f.sleeping);
+  const calm = dog.calm && (!f || f.calm);
   // En movimiento, 60 como máximo: en pantallas de 120 Hz el doble no se nota y gasta el doble.
-  const minStep = busy ? 1 / 60 : dog.sleeping ? 1 / 15 : dog.calm ? 1 / 30 : 1 / 60;
+  const minStep = busy ? 1 / 60 : sleeping ? 1 / 15 : calm ? 1 / 30 : 1 / 60;
   if (elapsed < minStep - 0.004) return;
   last = now;
   const dt = Math.min(elapsed, 0.1);
 
-  if (dragging) dog.dragTo(world.cursorX, world.cursorY, dt);
+  if (dragging) pressed.dog.dragTo(world.cursorX, world.cursorY, dt);
   treats.update(dt, world.floorY);
   updateLaser();
   dog.update(dt, world);
+  if (friend) {
+    friend.dog.update(dt, world);
+    friend.update(dt, world, dog, now);
+    friend.view.fx.update(dt);
+    if (friend.done) {
+      if (pressed === friend.view) endPressReset();
+      friend.view.destroy();
+      friend = null;
+    }
+  }
   ball?.update(dt, world.floorY, world.width);
   fx.update(dt);
   updateInteractivity(dt);
 
-  const boxTransform = `translate(${dog.x - ORIGIN_X * scale}px, ${dog.y - ORIGIN_Y * scale}px)`;
-  canvas.style.transform = boxTransform;
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, BOX_W * scale, BOX_H * scale);
-  ctx.translate(ORIGIN_X * scale, ORIGIN_Y * scale);
-  if (photo && dogVideo) {
-    dogVideo.update(dog.videoView(), dog.x, dog.y, scale);
-    drawVideoShadow(dogVideo);
-    const lm = dogVideo.landmarks();
-    if (lm) {
-      // Globos y corazones sobre la cabeza real; la pelota y las migas, en la boca real.
-      dog.headHint = { x: lm.head.x - dog.x, y: lm.head.y - dog.y + 14 * scale };
-      dog.mouthHint = { x: lm.nose.x - dog.x - 6 * scale * dog.facing, y: lm.nose.y - dog.y + 7 * scale };
-    }
-  } else if (dog3d && dog.style3d && canvas3d) {
-    canvas3d.style.transform = boxTransform;
-    dog3d.render(dog.view3d());
-  } else {
-    dog.draw(ctx);
-  }
-  fx.draw(ctx);
+  // El amigo se dibuja primero: queda detrás de tu perro.
+  friend?.view.render(now, world);
+  mainView.render(now, world);
 
   timerPill.update(dog.x, world.floorY, dog.facing, scale);
-  const head = dog.headOffset();
-  bubble.update(now, dog.x + head.x, dog.y + head.y - 22 * scale, world.width);
 }
 
 window.addEventListener('resize', () => {
@@ -724,6 +677,7 @@ window.addEventListener('resize', () => {
 function updateNight(): void {
   const h = new Date().getHours();
   dog.night = h >= 22 || h < 6;
+  if (friend) friend.dog.night = dog.night;
 }
 updateNight();
 setInterval(updateNight, 60_000);
@@ -752,7 +706,7 @@ if (bridge) {
   watchBattery();
 } else {
   setupDemo(handle);
-  window.__pet = { dog, emit: handle, ball: () => ball, reports, hit: hitDog, video: () => dogVideo };
+  window.__pet = { dog, emit: handle, ball: () => ball, reports, hit: hitDog, video: () => mainView.video, friend: () => friend };
 }
 
 requestAnimationFrame(frame);
