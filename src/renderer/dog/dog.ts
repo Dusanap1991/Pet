@@ -158,6 +158,10 @@ export class Dog {
   photoGround: (() => number | null) | null = null;
   /** Mientras sea > 0, el perro está avanzando (para no mostrar patas andando sin moverse). */
   private movingT = 0;
+  /** Estilo realista: distancia de la mano a las patas cuando cuelga del pellejo. */
+  photoHang: (() => number | null) | null = null;
+  /** Mientras sea > 0 y esté sentado, te mira de frente (cumpliendo una orden). */
+  private faceUserT = 0;
   /** Giro hacia la cámara cuando está tranquilo (solo 3D): se ve de tres cuartos. */
   private turn = 0;
   /** Lo soltaron estando de frente: cae y aterriza sentado mirando hacia afuera. */
@@ -227,6 +231,10 @@ export class Dog {
       pivotY: this.grabDY,
       stateDur: this.stateDur,
       moving: this.movingT > 0,
+      hanging: (this.state === 'drag' && this.frontOn) || (this.state === 'fall' && this.frontFall),
+      landFront: this.state === 'land' && this.frontFall,
+      faceUser: this.faceUserT > 0 && this.posture === 'sit',
+      sway: this.rot,
     };
   }
 
@@ -507,8 +515,9 @@ export class Dog {
       this.grabDX = this.facing * SCRUFF_X * this.scale;
     } else if (this.frontFall) {
       // De frente se dibuja desde los pies: el punto de apoyo pasa a estar bajo el perro colgado.
+      const hang = (this.photo ? this.photoHang?.() : null) ?? frontHeight(0);
       this.x += this.grabDX;
-      this.y = Math.min(this.y + this.grabDY + frontHeight(0) * this.scale, this.world.floorY);
+      this.y = Math.min(this.y + this.grabDY + hang * this.scale, this.world.floorY);
       this.grabDX = 0;
       this.grabDY = 0;
     }
@@ -569,6 +578,7 @@ export class Dog {
     this.t += dt;
     this.stateT += dt;
     this.movingT = Math.max(0, this.movingT - dt);
+    this.faceUserT = Math.max(0, this.faceUserT - dt);
 
     this.trackCursor(dt, world);
     this.think(dt);
@@ -613,7 +623,7 @@ export class Dog {
     this.hang += (hangTarget - this.hang) * (1 - Math.exp(-(this.state === 'drag' ? 9 : 16) * dt));
     const lift = (world.floorY - this.y) / this.scale;
     if (this.state !== 'drag') this.frontOn = false;
-    else if (lift > FRONT_ON && !this.photo) this.frontOn = true;
+    else if (lift > FRONT_ON) this.frontOn = true;
     else if (lift < FRONT_OFF) this.frontOn = false;
     if (this.state !== 'fall' && this.state !== 'land') this.frontFall = false;
     const ease = (rate: number): number => 1 - Math.exp(-rate * dt);
@@ -1091,13 +1101,17 @@ export class Dog {
       return false;
     }
     switch (cmd) {
-      case 'sit': this.enter('sit', 10); break;
+      case 'sit':
+        this.enter('sit', 10);
+        this.faceUserT = 10;
+        break;
       case 'lie': this.enter('lie', 14); break;
       case 'spin': this.enter('spin', 1.8); break;
       case 'bark': this.enter('bark', 1.4); break;
       case 'stay':
         this.stayT = 12;
         this.enter('sit', 12);
+        this.faceUserT = 12;
         break;
     }
     return true;

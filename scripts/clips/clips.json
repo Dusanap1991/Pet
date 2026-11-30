@@ -98,6 +98,41 @@
       "kind": "loop",
       "minLen": 2.5,
       "maxLen": 6.5
+    },
+    "colgando": {
+      "src": "media/clips/16-colgando.mp4",
+      "start": 0,
+      "end": 10,
+      "kind": "loop",
+      "removeHand": true,
+      "minLen": 2,
+      "maxLen": 6
+    },
+    "frente": {
+      "src": "media/clips/17-sentado-frente.mp4",
+      "start": 10,
+      "end": 20,
+      "kind": "loop",
+      "minLen": 3,
+      "maxLen": 9
+    },
+    "bostezar": {
+      "src": "media/clips/13-14-15-bostezar-estirarse-sacudirse.mp4",
+      "start": 20.5,
+      "end": 22.5,
+      "kind": "once"
+    },
+    "estirarse": {
+      "src": "media/clips/13-14-15-bostezar-estirarse-sacudirse.mp4",
+      "start": 23.5,
+      "end": 25.9,
+      "kind": "once"
+    },
+    "sacudirse": {
+      "src": "media/clips/13-14-15-bostezar-estirarse-sacudirse.mp4",
+      "start": 26.5,
+      "end": 27.8,
+      "kind": "once"
     }
   }
 }

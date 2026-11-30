@@ -52,15 +52,26 @@ def read_frames(src, start, end, fps):
     return np.frombuffer(raw[: n * WORK_W * work_h * 3], np.uint8).reshape(n, work_h, WORK_W, 3)
 
 
-def key(frame, treadmill_top):
+def key(frame, treadmill_top, remove_hand=False):
     """Alfa por cuadro: fuera el verde (fondo y piso) y, bajo la cinta, lo que no sea pata."""
-    from PIL import ImageFilter
+    from PIL import ImageDraw, ImageFilter
     f = frame.astype(np.float32)
     r, g, b = f[..., 0], f[..., 1], f[..., 2]
     h, w = frame.shape[:2]
     k = w / 640.0
     gdom = g - np.maximum(r, b)
     alpha = np.clip((34.0 - gdom) / (34.0 - 8.0), 0, 1)
+    if remove_hand:
+        # La mano que sostiene al perro del pellejo entra por arriba: piel (más azul que el pelo,
+        # proporcionalmente) unida al borde superior. En la app, la "mano" es tu cursor.
+        skin = ((b > 0.52 * r) & (r > 105) & (alpha > 0.3)).astype(np.uint8) * 255
+        img = Image.fromarray(skin, 'L').copy()
+        for x in np.nonzero(skin[0] > 0)[0]:
+            if img.getpixel((int(x), 0)) == 255:
+                ImageDraw.floodfill(img, (int(x), 0), 128)
+        hand = np.asarray(img) == 128
+        hand = np.asarray(Image.fromarray(hand.astype(np.uint8) * 255, 'L').filter(ImageFilter.MaxFilter(5))) > 0
+        alpha = np.where(hand, 0, alpha)
     if treadmill_top is not None:
         top = int(treadmill_top * h)
         # Dónde empieza la cinta en este cuadro: la primera fila (bajo la mitad) que es gris oscura
@@ -294,7 +305,7 @@ def process(name, spec, fps):
     h, w = frames.shape[1:3]
     rgbs, alphas = [], []
     for fr in frames:
-        rgb, a = key(fr, spec.get('treadmillTop'))
+        rgb, a = key(fr, spec.get('treadmillTop'), spec.get('removeHand', False))
         a = clean(connected(a))
         rgbs.append(rgb)
         alphas.append(a)

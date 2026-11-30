@@ -143,6 +143,66 @@
       "anchorX": 420.4065160266969,
       "anchorY": 375.0,
       "groundSpeed": null
+    },
+    "colgando": {
+      "file": "colgando.webm",
+      "poster": "colgando.webp",
+      "width": 264,
+      "height": 508,
+      "frames": 55,
+      "fps": 24,
+      "loop": true,
+      "anchorX": 130.40507124533303,
+      "anchorY": 491.0,
+      "groundSpeed": null
+    },
+    "frente": {
+      "file": "frente.webm",
+      "poster": "frente.webp",
+      "width": 314,
+      "height": 454,
+      "frames": 99,
+      "fps": 24,
+      "loop": true,
+      "anchorX": 130.89906007419773,
+      "anchorY": 437.0,
+      "groundSpeed": null
+    },
+    "bostezar": {
+      "file": "bostezar.webm",
+      "poster": "bostezar.webp",
+      "width": 270,
+      "height": 460,
+      "frames": 48,
+      "fps": 24,
+      "loop": false,
+      "anchorX": 121.83516333312627,
+      "anchorY": 446.0,
+      "groundSpeed": null
+    },
+    "estirarse": {
+      "file": "estirarse.webm",
+      "poster": "estirarse.webp",
+      "width": 664,
+      "height": 444,
+      "frames": 58,
+      "fps": 24,
+      "loop": false,
+      "anchorX": 374.22904177748427,
+      "anchorY": 426.0,
+      "groundSpeed": null
+    },
+    "sacudirse": {
+      "file": "sacudirse.webm",
+      "poster": "sacudirse.webp",
+      "width": 692,
+      "height": 442,
+      "frames": 32,
+      "fps": 24,
+      "loop": false,
+      "anchorX": 390.5235703425137,
+      "anchorY": 422.0,
+      "groundSpeed": null
     }
   },
   "dogLengthPx": 705,

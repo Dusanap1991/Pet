@@ -30,6 +30,14 @@ Photorealistic video of this exact red smooth-haired dachshund (same dog as the 
 ```
 
 Clips que ya están: quieto, caminar, correr, sentarse (y levantarse, que es el
-mismo al revés), sentado, echado, dormir, olfatear, comer, feliz y ladrar. Los
-que faltan, en orden de utilidad: echarse, bostezar, estirarse, sacudirse,
-colgando del pellejo y sentado de frente.
+mismo al revés), sentado, echado, dormir, olfatear, comer, feliz, ladrar,
+colgando del pellejo (de frente; la mano se borra sola con `removeHand`), sentado
+de frente, bostezar, estirarse (también es la reverencia antes de jugar) y
+sacudirse.
+
+Los que faltan, en orden de utilidad: rascarse la oreja, ladear la cabeza
+(cuando le hablas) y echarse.
+
+Si en el video el perro se detiene, el procesador lo detecta (en los clips en
+cinta) y usa solo el tramo en que camina; igual conviene revisar con
+`python3 scripts/clips/process.py <clip>` qué tramo eligió.

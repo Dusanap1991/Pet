@@ -110,6 +110,7 @@ export class DogView {
       this.video.setFilter(VIDEO_FILTER[this.look.coat] ?? '');
       dog.photoSpeeds = DogVideo.groundSpeeds();
       dog.photoGround = () => (this.photo && this.video ? this.video.groundNow() : null);
+      dog.photoHang = () => this.video?.hangHeight() ?? null;
     }
     this.video?.setVisible(this.photo);
     this.want3d = style === '3d';
