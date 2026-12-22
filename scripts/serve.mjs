@@ -27,7 +27,18 @@ createServer((req, res) => {
     res.writeHead(404).end('No encontrado');
     return;
   }
-  res.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream' });
+  const type = types[extname(file)] || 'application/octet-stream';
+  const size = statSync(file).size;
+  // Pedidos por partes: sin esto el navegador no puede saltar a la mitad de un video.
+  const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || '');
+  if (range && Number(range[1]) < size) {
+    const start = Number(range[1]);
+    const end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes' });
+    createReadStream(file, { start, end }).pipe(res);
+    return;
+  }
+  res.writeHead(200, { 'Content-Type': type, 'Content-Length': size, 'Accept-Ranges': 'bytes' });
   createReadStream(file).pipe(res);
 }).listen(port, '127.0.0.1', () => {
   console.log(`Vista previa en http://localhost:${port}`);

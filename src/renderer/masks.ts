@@ -21,6 +21,10 @@ import estirarse from '../../assets/dog/estirarse.mask.json';
 import sacudirse from '../../assets/dog/sacudirse.mask.json';
 import echarse from '../../assets/dog/echarse.mask.json';
 import pararse from '../../assets/dog/pararse.mask.json';
+import arrancar from '../../assets/dog/arrancar.mask.json';
+import frenar from '../../assets/dog/frenar.mask.json';
+import girar from '../../assets/dog/girar.mask.json';
+import transitions from '../../assets/dog/transitions.json';
 import type manifest from '../../assets/dog/manifest.json';
 
 /** Silueta real del perro en cada cuadro (celdas de `cell` px) y dónde están su cabeza y su nariz. */
@@ -44,4 +48,14 @@ export type MaskTable = Record<keyof typeof manifest.clips, Mask>;
 export const MASKS: MaskTable = {
   quieto, caminar, correr, sentarse, sentado, levantarse, echado, dormir, olfatear, comer, feliz, ladrar,
   colgando, frente, bostezar, estirarse, sacudirse, echarse, pararse,
+  arrancar, frenar, girar,
 };
+
+/** Cómo encadenar los videos (ver scripts/clips/transitions.py). */
+export interface Transitions {
+  /** Hay un dato cada tantos cuadros. */
+  step: number;
+  enter: Record<string, { f: number[]; d: string }>;
+  stops: number[][];
+}
+export const TRANSITIONS: Transitions = transitions;

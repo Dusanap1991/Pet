@@ -87,12 +87,12 @@ export class Friend {
 
     const plan = this.plan;
     if (plan && 'until' in plan && now > plan.until) this.plan = null;
-    if (plan?.kind === 'visit' && f.stateName === 'idle' && Math.abs(f.x - plan.x) < 6 * f.scale) {
+    if (plan?.kind === 'visit' && f.stateName === 'idle' && Math.abs(f.x - plan.x) < 45 * f.scale) {
       // Llegó: se saludan.
       this.plan = null;
       f.greet(main.x);
       if (main.free) main.greet(f.x);
-    } else if (plan?.kind === 'nap' && f.stateName === 'idle' && Math.abs(f.x - plan.x) < 6 * f.scale) {
+    } else if (plan?.kind === 'nap' && f.stateName === 'idle' && Math.abs(f.x - plan.x) < 45 * f.scale) {
       this.plan = null;
       f.rest(rand(25, 50));
     } else if (plan?.kind === 'flee' && now >= plan.at) {

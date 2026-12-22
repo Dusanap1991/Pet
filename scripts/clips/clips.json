@@ -12,13 +12,17 @@
     },
     "caminar": {
       "src": "media/clips/02-caminar.mp4",
-      "start": 10.5,
-      "end": 14.4,
+      "start": 10.15,
+      "end": 15.2,
       "kind": "loop",
       "treadmillTop": 0.8,
       "stabilize": true,
-      "minLen": 1.5,
-      "maxLen": 3.6
+      "minLen": 0.8,
+      "maxLen": 3.6,
+      "cuts": {
+        "start": "arrancar",
+        "stop": "frenar"
+      }
     },
     "correr": {
       "src": "media/clips/03-correr.mp4",
@@ -152,6 +156,14 @@
       "end": 5.4,
       "kind": "once",
       "reverse": true,
+      "zoom": 0.94
+    },
+    "girar": {
+      "src": "media/clips/13-14-15-bostezar-estirarse-sacudirse.mp4",
+      "start": 22.5,
+      "end": 23.34,
+      "frontal": 20.6,
+      "kind": "turn",
       "zoom": 0.94
     }
   }

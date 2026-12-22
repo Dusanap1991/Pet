@@ -160,6 +160,8 @@ export class Dog {
   private movingT = 0;
   /** Estilo realista: distancia de la mano a las patas cuando cuelga del pellejo. */
   photoHang: (() => number | null) | null = null;
+  /** Estilo realista: ¿el video está frenando el paseo? */
+  photoStop: (() => 'no' | 'braking' | 'done') | null = null;
   /** Mientras sea > 0 y esté sentado, te mira de frente (cumpliendo una orden). */
   private faceUserT = 0;
   /** Giro hacia la cámara cuando está tranquilo (solo 3D): se ve de tres cuartos. */
@@ -235,6 +237,7 @@ export class Dog {
       landFront: this.state === 'land' && this.frontFall,
       faceUser: this.faceUserT > 0 && this.posture === 'sit',
       sway: this.rot,
+      remaining: this.state === 'walk' ? Math.abs(this.targetX - this.x) / this.scale : null,
     };
   }
 
@@ -1153,6 +1156,14 @@ export class Dog {
     }
     const dx = this.targetX - this.x;
     const step = speed * this.scale * dt;
+    // Frenando con el video: avanza lo que avancen sus patas y llega donde se detiene.
+    const stop = this.photo && this.state === 'walk' ? this.photoStop?.() ?? 'no' : 'no';
+    if (stop === 'done') return true;
+    if (stop === 'braking') {
+      this.x += this.facing * step;
+      this.movingT = 0.25;
+      return false;
+    }
     const dist = Math.min(Math.abs(dx), step);
     this.gaitPhase = (this.gaitPhase + dist / this.scale / (2 * this.stride)) % 1;
     if (Math.abs(dx) <= step) {

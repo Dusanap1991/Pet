@@ -18,12 +18,12 @@
       "poster": "caminar.webp",
       "width": 724,
       "height": 404,
-      "frames": 44,
+      "frames": 23,
       "fps": 24,
       "loop": true,
-      "anchorX": 390.911535376503,
+      "anchorX": 389.55905894852225,
       "anchorY": 381.0,
-      "groundSpeed": 147.0,
+      "groundSpeed": 148.8,
       "zoom": 1
     },
     "correr": {
@@ -31,12 +31,12 @@
       "poster": "correr.webp",
       "width": 736,
       "height": 400,
-      "frames": 77,
+      "frames": 95,
       "fps": 24,
       "loop": true,
       "anchorX": 398.4078367881246,
       "anchorY": 376.0,
-      "groundSpeed": 237.6,
+      "groundSpeed": 240.0,
       "zoom": 1
     },
     "sentarse": {
@@ -109,12 +109,12 @@
       "poster": "olfatear.webp",
       "width": 846,
       "height": 264,
-      "frames": 58,
+      "frames": 57,
       "fps": 24,
       "loop": true,
       "anchorX": 444.39710171828193,
       "anchorY": 241.0,
-      "groundSpeed": 145.2,
+      "groundSpeed": 144.0,
       "zoom": 1
     },
     "comer": {
@@ -246,6 +246,45 @@
       "anchorY": 430.0,
       "groundSpeed": null,
       "zoom": 0.94
+    },
+    "girar": {
+      "file": "girar.webm",
+      "poster": "girar.webp",
+      "width": 480,
+      "height": 460,
+      "frames": 45,
+      "fps": 24,
+      "loop": false,
+      "anchorX": 241.0,
+      "anchorY": 443.0,
+      "groundSpeed": null,
+      "zoom": 0.94
+    },
+    "arrancar": {
+      "file": "arrancar.webm",
+      "poster": "arrancar.webp",
+      "width": 712,
+      "height": 408,
+      "frames": 25,
+      "fps": 24,
+      "loop": false,
+      "anchorX": 380.55905894852225,
+      "anchorY": 387.0,
+      "groundSpeed": 91.2,
+      "zoom": 1
+    },
+    "frenar": {
+      "file": "frenar.webm",
+      "poster": "frenar.webp",
+      "width": 736,
+      "height": 404,
+      "frames": 63,
+      "fps": 24,
+      "loop": false,
+      "anchorX": 390.55905894852225,
+      "anchorY": 381.0,
+      "groundSpeed": 150.0,
+      "zoom": 1
     }
   },
   "dogLengthPx": 705,

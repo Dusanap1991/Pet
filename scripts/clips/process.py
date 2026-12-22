@@ -17,6 +17,7 @@ Para cada clip:
 
 Necesita ffmpeg (con libvpx-vp9), numpy y Pillow.
 """
+import fcntl
 import json
 import os
 import shutil
@@ -298,7 +299,71 @@ def best_loop(small, min_len, max_len):
     return best
 
 
+def walk_cuts(spec, rgbs, alphas, speeds, i, j, fps):
+    """Del mismo video que la repetición i–j: cómo parte (hasta i) y cómo frena (desde j).
+
+    Como son cuadros seguidos del original, la partida termina justo donde empieza la
+    repetición, y la frenada sigue justo donde la repetición termina."""
+    names = spec.get('cuts')
+    if not names or speeds is None:
+        return {}
+    slow = 0.12 * np.median(speeds[i:j])
+    a = i
+    while a > 0 and speeds[a - 1] > slow:
+        a -= 1
+    a = max(0, a - 3)
+    b = j
+    while b < len(speeds) - 1 and speeds[b] > slow:
+        b += 1
+    b = min(len(speeds), b + 6)
+    print(f'  parte en los cuadros {a}–{i} ({(i - a) / fps:.2f} s) y frena en {j}–{b} ({(b - j) / fps:.2f} s)')
+    return {
+        names['start']: (rgbs[a:i], alphas[a:i], speeds[a:i]),
+        names['stop']: (rgbs[j:b], alphas[j:b], speeds[j:b]),
+    }
+
+
+def process_turn(name, spec, fps):
+    """Media vuelta: el tramo en que pasa de frente a perfil, primero al revés y espejado
+    (de perfil izquierdo a frente) y después normal (de frente a perfil derecho)."""
+    src = os.path.join(ROOT, spec['src'])
+    print(f'· {name}: {spec["src"]} [{spec["start"]}s–{spec["end"]}s] ida y vuelta')
+
+    def cut(start, end):
+        rgbs, alphas = [], []
+        for fr in read_frames(src, start, end, fps):
+            rgb, a = key(fr, None)
+            rgbs.append(rgb)
+            alphas.append(clean(connected(a)))
+        return np.stack(rgbs), np.stack(alphas)
+
+    rgbs, alphas = cut(spec['start'], spec['end'])
+    front_rgb, front_a = cut(spec['frontal'], spec['frontal'] + 1.5 / fps)
+    h, w = alphas.shape[1:3]
+
+    def centered(rgb, a):
+        # El perro gira sobre su centro: cada cuadro se corre para dejarlo en el medio.
+        xs = np.nonzero((a > 0.5).any(axis=0))[0]
+        mid = (np.nonzero(a > 0.5)[1].mean() + (xs.min() + xs.max()) / 2) / 2
+        d = int(round(w / 2 - mid))
+        return np.roll(rgb, d, axis=1), np.roll(a, d, axis=1)
+
+    seq = [centered(r, a) for r, a in zip(rgbs, alphas)]
+    front = centered(front_rgb[0], front_a[0])
+    flip = lambda f: (f[0][:, ::-1], f[1][:, ::-1])
+    mix = lambda p, q, t: (p[0] * (1 - t) + q[0] * t, p[1] * (1 - t) + q[1] * t)
+    first, second = [flip(f) for f in seq[::-1]], seq
+    # La cabeza pasa de un lado al otro por el frente.
+    frames = first + [mix(first[-1], front, 0.5), front, mix(front, second[0], 0.5)] + second
+    rgbs = np.stack([f[0] for f in frames])
+    alphas = np.stack([f[1] for f in frames])
+    ground = float(np.median([np.percentile(np.nonzero(a > 0.5)[0], 99.5) for a in alphas]))
+    return {name: export(name, spec, fps, rgbs, alphas, None, ground, w / 2, False)}
+
+
 def process(name, spec, fps):
+    if spec.get('kind') == 'turn':
+        return process_turn(name, spec, fps)
     src = os.path.join(ROOT, spec['src'])
     print(f'· {name}: {spec["src"]} [{spec["start"]}s–{spec["end"]}s]')
     frames = read_frames(src, spec['start'], spec['end'], fps)
@@ -341,6 +406,7 @@ def process(name, spec, fps):
 
     # Repetición sin salto.
     kind = spec.get('kind', 'loop')
+    cuts = {}
     if kind == 'loop':
         small = np.stack([
             np.asarray(Image.fromarray((np.dstack([rgbs[k], alphas[k][..., None] * 255])).astype(np.uint8)).resize((80, 45), Image.BILINEAR), np.float32)
@@ -354,10 +420,22 @@ def process(name, spec, fps):
             a, b = walking_window(speeds, min_len + 1)
             if (a, b) != (0, len(frames)):
                 print(f'  camina de verdad entre los cuadros {a} y {b} ({(b - a) / fps:.1f} s)')
-        i, j, d = best_loop(small[a:b], min_len, max_len)
+        look = small[a:b]
+        if speeds is not None:
+            # Caminando, lo que se nota al repetir son las patas: se comparan con más detalle y peso
+            # que el resto del cuerpo, para que el paso siga justo donde iba.
+            legs = []
+            top = int(np.percentile(np.nonzero(alphas[a] > 0.5)[0], 60))
+            low = int(np.percentile(np.nonzero(alphas[a] > 0.5)[0], 99.9)) + 4
+            for k in range(a, b):
+                zone = np.dstack([rgbs[k] * alphas[k][..., None], alphas[k] * 255])[top:low]
+                legs.append(np.asarray(Image.fromarray(np.clip(zone, 0, 255).astype(np.uint8)).resize((240, 40), Image.BILINEAR), np.float32))
+            look = np.concatenate([look.reshape(b - a, -1), 1.5 * np.stack(legs).reshape(b - a, -1)], axis=1)
+        i, j, d = best_loop(look, min_len, max_len)
         i, j = i + a, j + a
-        fade = min(int(fps * 0.4), i, j - i - 1)
+        fade = min(int(fps * (0.4 if speeds is None else 0.17)), i, j - i - 1)
         print(f'  repetición: cuadros {i}–{j} ({(j - i) / fps:.2f} s), diferencia {d:.1f}, fundido {fade}')
+        raw_rgbs, raw_alphas = rgbs, alphas
         rgbs_l = rgbs[i:j].copy()
         alphas_l = alphas[i:j].copy()
         for t in range(fade):
@@ -367,11 +445,24 @@ def process(name, spec, fps):
             alphas_l[k] = alphas_l[k] * (1 - mix) + alphas[i - fade + t] * mix
         rgbs, alphas = rgbs_l, alphas_l
         bottoms = bottoms[i:j]
+        cuts = walk_cuts(spec, raw_rgbs, raw_alphas, speeds, i, j, fps)
         if speeds is not None:
             speeds = speeds[i:j]
     else:
         print(f'  una vez: {len(frames) / fps:.2f} s')
 
+    ground = float(np.median(bottoms[: max(1, len(bottoms) // 4)])) if kind != 'loop' else float(np.median(bottoms))
+    # Centro del cuerpo dentro del cuadro completo.
+    center = float(np.mean(cx) + shift.mean())
+    out = {name: export(name, spec, fps, rgbs, alphas, speeds, ground, center, kind == 'loop')}
+    for cut, (rgb_c, alpha_c, speed_c) in cuts.items():
+        out[cut] = export(cut, spec, fps, rgb_c, alpha_c, speed_c, ground, center, False)
+    return out
+
+
+def export(name, spec, fps, rgbs, alphas, speeds, ground, center, loop):
+    """Recorta, guarda el video con transparencia y su silueta, y devuelve su entrada del manifiesto."""
+    h, w = alphas.shape[1:3]
     # Recorte común con margen.
     union = (alphas > 0.08).any(axis=0)
     ys, xs = np.nonzero(union)
@@ -380,8 +471,6 @@ def process(name, spec, fps):
     y0, y1 = max(0, ys.min() - m), min(h, ys.max() + m)
     x1 = x0 + (x1 - x0) // 2 * 2
     y1 = y0 + (y1 - y0) // 2 * 2
-
-    ground = float(np.median(bottoms[: max(1, len(bottoms) // 4)])) if kind != 'loop' else float(np.median(bottoms))
     tmp = tempfile.mkdtemp(prefix=f'clip-{name}-')
     try:
         for k in range(len(rgbs)):
@@ -413,9 +502,9 @@ def process(name, spec, fps):
         'height': int(y1 - y0),
         'frames': len(rgbs),
         'fps': fps,
-        'loop': kind == 'loop',
+        'loop': loop,
         # Punto de apoyo dentro del recorte (base de las patas, centro del cuerpo).
-        'anchorX': float(np.mean(cx) + shift.mean() - x0),
+        'anchorX': center - x0,
         'anchorY': ground - y0,
         # Pixeles del video por segundo que avanza el suelo bajo las patas (solo clips en cinta).
         'groundSpeed': round(float(np.median(speeds)), 1) if speeds is not None else None,
@@ -430,15 +519,20 @@ def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     only = set(sys.argv[1:])
     manifest_path = os.path.join(OUT_DIR, 'manifest.json')
-    manifest = {'clips': {}}
-    if os.path.exists(manifest_path):
-        with open(manifest_path) as fh:
-            manifest = json.load(fh)
+    done = {}
     fps = config.get('fps', 24)
     for name, spec in config['clips'].items():
         if only and name not in only:
             continue
-        manifest['clips'][name] = process(name, spec, fps)
+        done.update(process(name, spec, fps))
+    # Con candado: se pueden procesar varios clips a la vez, cada uno en su terminal.
+    lock = open(os.path.join(tempfile.gettempdir(), 'pet-clips.lock'), 'w')
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    manifest = {'clips': {}}
+    if os.path.exists(manifest_path):
+        with open(manifest_path) as fh:
+            manifest = json.load(fh)
+    manifest['clips'].update(done)
     # Escala común: largo del perro (de la cola a la nariz) en pixeles del recorte del clip "quieto".
     manifest['dogLengthPx'] = config['dogLengthPx']
     manifest['workWidth'] = WORK_W
