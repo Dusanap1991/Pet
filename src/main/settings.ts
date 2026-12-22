@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { Ambient, Coat, DogStyle, PetSize } from '../shared/types';
+import type { Ambient, Coat, CuyCoat, DogStyle, PetSize, Species } from '../shared/types';
 
 export interface Settings {
   size: PetSize;
@@ -51,6 +51,11 @@ export interface Settings {
   firstDay: string;
   /** Puntos de entrenamiento (órdenes cumplidas). */
   trainingPoints: number;
+  /** Perro o cuy, y el color del cuy. */
+  species: Species;
+  cuyCoat: CuyCoat;
+  friendSpecies: Species;
+  friendCuyCoat: CuyCoat;
   /** Compilación con que se abrió la última vez (para contar que se actualizó). */
   lastBuild: number;
   /** Un segundo perro que juega con el primero. */
@@ -96,6 +101,10 @@ export const DEFAULT_SETTINGS: Settings = {
   postureReminders: false,
   firstDay: '',
   trainingPoints: 0,
+  species: 'dog',
+  cuyCoat: 'tricolor',
+  friendSpecies: 'dog',
+  friendCuyCoat: 'dorado',
   lastBuild: 0,
   friend: false,
   friendName: 'Canela',
@@ -115,6 +124,15 @@ export const COATS: [Coat, string][] = [
 export const BREAK_CHOICES = [30, 50, 90] as const;
 export const WATER_CHOICES = [30, 45, 60, 90] as const;
 export const MEETING_LEAD_CHOICES = [1, 5, 10, 15] as const;
+export const SPECIES: [Species, string][] = [['dog', 'Perro salchicha'], ['cuy', 'Cuy']];
+export const CUY_COATS: [CuyCoat, string][] = [
+  ['tricolor', 'Tricolor'],
+  ['canela', 'Canela'],
+  ['dorado', 'Dorado'],
+  ['blanco', 'Blanco'],
+  ['negro', 'Negro'],
+  ['gris', 'Gris con faja blanca'],
+];
 export const MAX_NAME = 24;
 
 /** Acepta cualquier cosa leída del disco y devuelve una configuración válida. */
@@ -161,6 +179,8 @@ export function sanitizeSettings(raw: unknown): Settings {
   if (typeof r.postureReminders === 'boolean') out.postureReminders = r.postureReminders;
   if (typeof r.firstDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.firstDay)) out.firstDay = r.firstDay;
   if (typeof r.trainingPoints === 'number' && r.trainingPoints >= 0) out.trainingPoints = Math.min(1000, Math.round(r.trainingPoints));
+  for (const k of ['species', 'friendSpecies'] as const) if (SPECIES.some(([id]) => id === r[k])) out[k] = r[k] as Species;
+  for (const k of ['cuyCoat', 'friendCuyCoat'] as const) if (CUY_COATS.some(([id]) => id === r[k])) out[k] = r[k] as CuyCoat;
   if (typeof r.lastBuild === 'number' && Number.isInteger(r.lastBuild) && r.lastBuild >= 0) out.lastBuild = r.lastBuild;
   if (typeof r.friend === 'boolean') out.friend = r.friend;
   if (typeof r.friendName === 'string') out.friendName = r.friendName.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME) || DEFAULT_SETTINGS.friendName;

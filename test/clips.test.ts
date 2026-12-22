@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { gunzipSync } from 'node:zlib';
 import manifest from '../assets/dog/manifest.json';
 import { MASKS, TRANSITIONS } from '../src/renderer/masks';
 
@@ -32,4 +34,20 @@ test('desde cualquier cuadro de caminar se puede frenar, y termina detenido', ()
   assert.equal(TRANSITIONS.stops.length, clips.caminar.frames);
   for (const options of TRANSITIONS.stops) assert.ok(options.length > 0 && options.every((f) => f < clips.frenar.frames));
   assert.equal(MASKS.frenar.ground?.at(-1), 0);
+});
+
+test('las mallas de movimiento calzan con su índice', () => {
+  const size = TRANSITIONS.grid[0] * TRANSITIONS.grid[1] * 4;
+  const data = gunzipSync(readFileSync('assets/dog/flows.bin'));
+  let total = 0;
+  for (const [key, entry] of Object.entries(TRANSITIONS.flows)) {
+    const [from, to] = key.split('>').map((n) => n.replace('~', '').split('@')[0]);
+    assert.ok(clips[from] && clips[to], key);
+    assert.ok(entry.to.every((f) => f >= 0 && f < clips[to].frames), `${key} fuera de rango`);
+    // Cada cuadro del que sale tiene una pose representativa con malla.
+    if (!key.startsWith('girar@')) assert.ok(TRANSITIONS.near[from].every((k) => k < entry.to.length), key);
+    total += entry.to.length;
+  }
+  assert.equal(data.length, total * size);
+  for (const [name, near] of Object.entries(TRANSITIONS.near)) assert.equal(near.length, clips[name].frames, name);
 });

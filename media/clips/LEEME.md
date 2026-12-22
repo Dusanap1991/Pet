@@ -49,9 +49,17 @@ sh scripts/clips/all.sh            # todos
 sh scripts/clips/all.sh caminar    # solo algunos
 ```
 
-Al final recalcula cómo se encadenan (`transitions.py`) y revisa cuadro por cuadro que no
+Al final `all.sh` recalcula cómo se encadenan (`transitions.py`) y revisa cuadro por cuadro que no
 haya agujeros, partes transparentes ni cortes (`check.py`). El recorte del fondo está en
 `matte.py`. Los clips tranquilos usan `"pingpong": true`: van y vuelven, sin unión visible.
+
+**Después de `all.sh`** hay que recalcular las mallas de movimiento, porque `transitions.py`
+borra las anteriores de la tabla (tarda una media hora; necesita `pip install torch torchvision`
+en versión CPU):
+
+```
+python3 scripts/clips/flows.py
+```
 
 Los que faltan: rascarse la oreja.
 

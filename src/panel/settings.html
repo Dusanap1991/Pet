@@ -13,12 +13,16 @@
       <h1>Ajustes</h1>
 
       <section>
-        <h2>El perro</h2>
+        <h2>Tu mascota</h2>
+        <label class="field inline">
+          <span>Mascota</span>
+          <select id="species"></select>
+        </label>
         <label class="field">
           <span>Nombre</span>
           <input id="name" type="text" maxlength="24" placeholder="Ponle un nombre" />
         </label>
-        <label class="field inline">
+        <label class="field inline" data-for="dog">
           <span>Estilo</span>
           <select id="style">
             <option value="photo">Realista (video)</option>
@@ -26,9 +30,13 @@
             <option value="3d">3D</option>
           </select>
         </label>
-        <label class="field inline">
+        <label class="field inline" data-for="dog">
           <span>Pelaje</span>
           <select id="coat"></select>
+        </label>
+        <label class="field inline" data-for="cuy">
+          <span>Color</span>
+          <select id="cuyCoat"></select>
         </label>
         <label class="check">
           <input id="costumes" type="checkbox" />
@@ -36,7 +44,7 @@
         </label>
         <label class="check">
           <input id="sound" type="checkbox" />
-          <span>Ladridos con sonido</span>
+          <span>Que se oiga cuando avisa (ladra o chilla)</span>
         </label>
         <label class="check">
           <input id="speak" type="checkbox" />
@@ -48,15 +56,23 @@
         <h2>Un amigo</h2>
         <label class="check">
           <input id="friend" type="checkbox" />
-          <span>Traer un segundo perro: se saludan, juegan a perseguirse y compiten por los premios</span>
+          <span>Traer otra mascota: se saludan, juegan a perseguirse y compiten por los premios</span>
         </label>
         <label class="field">
           <span>Nombre del amigo</span>
           <input id="friendName" type="text" maxlength="24" placeholder="Canela" />
         </label>
         <label class="field inline">
+          <span>Qué es</span>
+          <select id="friendSpecies"></select>
+        </label>
+        <label class="field inline" data-friend="dog">
           <span>Pelaje del amigo</span>
           <select id="friendCoat"></select>
+        </label>
+        <label class="field inline" data-friend="cuy">
+          <span>Color del amigo</span>
+          <select id="friendCuyCoat"></select>
         </label>
       </section>
 
@@ -81,7 +97,7 @@
         </label>
         <label class="check">
           <input id="showTimer" type="checkbox" />
-          <span>Mostrar junto al perro cuánto queda del foco o del Pomodoro</span>
+          <span>Mostrar junto a tu mascota cuánto queda del foco o del Pomodoro</span>
         </label>
         <label class="check">
           <input id="postureReminders" type="checkbox" />
@@ -115,8 +131,8 @@
         <ul class="keys">
           <li><kbd>Control</kbd> <kbd id="alt1">Alt</kbd> <kbd>N</kbd> nota rápida (tarea o recordatorio)</li>
           <li><kbd>Control</kbd> <kbd id="alt2">Alt</kbd> <kbd>F</kbd> empezar o detener un foco de 25 min</li>
-          <li><kbd>Control</kbd> <kbd id="alt3">Alt</kbd> <kbd>P</kbd> mostrar o esconder al perro</li>
-          <li><kbd>Control</kbd> <kbd id="alt4">Alt</kbd> <kbd>V</kbd> que el perro venga hasta el cursor</li>
+          <li><kbd>Control</kbd> <kbd id="alt3">Alt</kbd> <kbd>P</kbd> mostrar o esconder a tu mascota</li>
+          <li><kbd>Control</kbd> <kbd id="alt4">Alt</kbd> <kbd>V</kbd> que tu mascota venga hasta el cursor</li>
         </ul>
         <p class="status error" id="shortcuts-status" role="status"></p>
       </section>
@@ -171,7 +187,7 @@
 
       <section>
         <h2>Archivos</h2>
-        <p class="hint first">Suelta archivos sobre el perro para moverlos a una carpeta o a la papelera.</p>
+        <p class="hint first">Suelta archivos sobre tu mascota para moverlos a una carpeta o a la papelera.</p>
         <div class="row">
           <span class="grow path" id="dropFolder">Sin carpeta: te pregunto cada vez</span>
           <button type="button" id="choose">Elegir carpeta…</button>

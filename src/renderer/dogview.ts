@@ -3,18 +3,20 @@
  * video), con sus efectos (corazones, "z", migas) y su globo de texto. Así puede
  * haber más de un perro: el tuyo y su amigo.
  */
-import type { Coat, DogStyle, Outfit } from '../shared/types';
+import type { Coat, CuyCoat, DogStyle, Outfit, Species } from '../shared/types';
 import { Bubble } from './bubble';
 import { Dog, type DogHooks, type World } from './dog/dog';
 import type { Dog3D } from './dog3d/dog3d';
 import { DogVideo } from './dogvideo';
+import { Cuy } from './cuy/cuy';
 import { Fx } from './fx';
+import { drawHat } from './hats';
 
 // Caja del lienzo en unidades del perro; el origen es su punto de apoyo en el suelo.
 const BOX_W = 330;
-const BOX_H = 300;
+const BOX_H = 350;
 const ORIGIN_X = 160;
-const ORIGIN_Y = 210;
+const ORIGIN_Y = 222;
 
 /**
  * El video es de un perro colorado: para otros pelajes se le cambia el color.
@@ -44,6 +46,11 @@ export class DogView {
   private scale: number;
   private dpr = 1;
   private gone = false;
+  /** Si es un cuy, su dibujo (el comportamiento es el mismo). */
+  private cuy: Cuy | null = null;
+  private drawnAt = 0;
+  /** Dónde va el gorro del perro realista (suavizado: que no tiemble con cada cuadro). */
+  private hat: { x: number; y: number; a: number } | null = null;
 
   /**
    * `canvas`: el lienzo de este perro (si no se da, se crea uno detrás de todo,
@@ -62,6 +69,26 @@ export class DogView {
     this.dog = new Dog(scale, this.fx, hooks(this));
   }
 
+  get species(): Species {
+    return this.cuy ? 'cuy' : 'dog';
+  }
+
+  /** Cambia de mascota. El cuy tiene su propio dibujo: el estilo elegido es solo para el perro. */
+  setSpecies(species: Species, coat: CuyCoat): void {
+    const dog = this.dog;
+    if (species === 'cuy') {
+      this.cuy ??= new Cuy();
+      this.cuy.setCoat(coat);
+      this.cuy.outfit = this.look.outfit;
+    } else if (this.cuy) {
+      this.cuy = null;
+      dog.headHint = null;
+      dog.mouthHint = null;
+    }
+    dog.other = !!this.cuy;
+    dog.reach = this.cuy ? 68 : 86;
+  }
+
   get isPhoto(): boolean {
     return this.photo;
   }
@@ -69,6 +96,7 @@ export class DogView {
   /** ¿El punto cae sobre el perro? En el estilo realista se usa la silueta del video. */
   hit(x: number, y: number): boolean {
     if (this.gone) return false;
+    if (this.cuy) return this.cuy.hit(x - this.dog.x, y - this.dog.y);
     return this.photo && this.video ? this.video.hitTest(x, y) : this.dog.hitTest(x, y);
   }
 
@@ -95,18 +123,20 @@ export class DogView {
 
   setLook(coat: Coat, outfit: Outfit): void {
     this.look = { coat, outfit };
+    if (this.cuy) this.cuy.outfit = outfit;
     this.dog.setLook(coat, outfit);
     this.dog3d?.setLook(coat, outfit);
     this.video?.setFilter(VIDEO_FILTER[coat] ?? '');
   }
 
-  async setStyle(style: DogStyle): Promise<void> {
+  async setStyle(wanted: DogStyle): Promise<void> {
     if (this.gone) return;
+    const style = this.cuy ? '2d' : wanted;
     const dog = this.dog;
     this.photo = style === 'photo';
     dog.photo = this.photo;
     if (this.photo && !this.video) {
-      this.video = new DogVideo(this.stage, this.canvas, '../assets/dog/');
+      this.video = new DogVideo('../assets/dog/');
       this.video.setFilter(VIDEO_FILTER[this.look.coat] ?? '');
       dog.photoSpeeds = DogVideo.groundSpeeds();
       dog.photoGround = () => (this.photo && this.video ? this.video.groundNow() : null);
@@ -155,15 +185,40 @@ export class DogView {
   /** Dibuja el cuadro: ubica el lienzo, el video o el 3D, los efectos y el globo. */
   render(now: number, world: World): void {
     const { dog, ctx, scale } = this;
+    const live = this.photo && this.video ? this.video : null;
+    if (live) {
+      live.update(dog.videoView(), dog.x, dog.y, scale);
+      // Sin un cuadro nuevo listo se deja lo que había: el perro nunca desaparece.
+      if (!live.drawable) return;
+    }
     const boxTransform = `translate(${dog.x - ORIGIN_X * scale}px, ${dog.y - ORIGIN_Y * scale}px)`;
     this.canvas.style.transform = boxTransform;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, BOX_W * scale, BOX_H * scale);
     ctx.translate(ORIGIN_X * scale, ORIGIN_Y * scale);
-    if (this.photo && this.video) {
-      this.video.update(dog.videoView(), dog.x, dog.y, scale);
-      this.drawVideoShadow(this.video, world);
-      const lm = this.video.landmarks();
+    if (this.cuy) {
+      this.cuy.update(Math.min(0.1, this.drawnAt ? (now - this.drawnAt) / 1000 : 0.016), dog.petView());
+      this.cuy.draw(ctx);
+      dog.headHint = this.cuy.head();
+      dog.mouthHint = this.cuy.mouth();
+    } else if (live) {
+      this.drawVideoShadow(live, world);
+      live.draw(ctx, dog.x, dog.y);
+      const lm = live.landmarks();
+      if (lm && this.look.outfit) {
+        const f = dog.facing;
+        // La inclinación sale de la línea entre lo alto de la cabeza y la nariz.
+        const a = Math.max(-0.5, Math.min(0.9, Math.atan2(lm.nose.y - lm.head.y, Math.abs(lm.nose.x - lm.head.x) + 1) - 0.62));
+        const at = { x: lm.head.x - dog.x, y: lm.head.y - dog.y, a: Math.abs(lm.nose.x - lm.head.x) < 12 * scale ? 0 : a * Math.sign(lm.nose.x - lm.head.x || f) };
+        const near = this.hat && Math.hypot(at.x - this.hat.x, at.y - this.hat.y) < 26 * scale;
+        this.hat = near ? { x: this.hat!.x + (at.x - this.hat!.x) * 0.3, y: this.hat!.y + (at.y - this.hat!.y) * 0.3, a: this.hat!.a + (at.a - this.hat!.a) * 0.2 } : at;
+        ctx.save();
+        ctx.translate(this.hat.x, this.hat.y + 3.2 * scale);
+        ctx.rotate(this.hat.a);
+        ctx.scale(lm.nose.x < lm.head.x ? -1 : 1, 1);
+        drawHat(ctx, this.look.outfit, 25 * scale);
+        ctx.restore();
+      }
       if (lm) {
         // Globos y corazones sobre la cabeza real; la pelota y las migas, en la boca real.
         dog.headHint = { x: lm.head.x - dog.x, y: lm.head.y - dog.y + 14 * scale };
@@ -175,6 +230,7 @@ export class DogView {
     } else {
       dog.draw(ctx);
     }
+    this.drawnAt = now;
     this.fx.draw(ctx);
     const head = dog.headOffset();
     this.bubble.update(now, dog.x + head.x, dog.y + head.y - 22 * scale, world.width);

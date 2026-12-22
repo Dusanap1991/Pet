@@ -46,7 +46,7 @@ import { isSouthern, outfitFor } from '../shared/season';
 import { TaskNudger, TaskStore } from './tasks';
 import { canAutoRestart, checkForUpdate } from './updater';
 import { WaterReminder } from './water';
-import { BREAK_CHOICES, COATS, WATER_CHOICES, WATER_GOALS, loadSettings, sanitizeSettings, saveSettings, type Settings } from './settings';
+import { BREAK_CHOICES, COATS, CUY_COATS, SPECIES, WATER_CHOICES, WATER_GOALS, loadSettings, sanitizeSettings, saveSettings, type Settings } from './settings';
 import { dayKey } from './store';
 
 declare const __PET_BUILD__: number;
@@ -695,13 +695,19 @@ function registerPanelHandlers(): void {
     friend: settings.friend,
     friendName: settings.friendName,
     friendCoat: settings.friendCoat,
+    species: settings.species,
+    speciesList: SPECIES,
+    cuyCoat: settings.cuyCoat,
+    cuyCoats: CUY_COATS,
+    friendSpecies: settings.friendSpecies,
+    friendCuyCoat: settings.friendCuyCoat,
   }));
   handle('settings:set', ['settings'], (patch) => {
     if (typeof patch !== 'object' || patch === null) return false;
     const allowed = [
       'name', 'sound', 'calendarUrl', 'meetingLeadMin', 'dropFolder', 'deviceAlerts', 'taskNudges', 'quietInMeetings',
       'shortcuts', 'endOfDay', 'endOfDayTime', 'weeklySummary', 'lateNight', 'eyeBreaks', 'weatherCity', 'costumes', 'coat', 'style', 'waterGoal', 'dailyQuote', 'showTimer', 'speak', 'postureReminders',
-      'friend', 'friendName', 'friendCoat',
+      'friend', 'friendName', 'friendCoat', 'species', 'cuyCoat', 'friendSpecies', 'friendCuyCoat',
     ];
     const picked = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
     const next = sanitizeSettings({ ...settings, ...picked });
@@ -998,7 +1004,7 @@ function trayImage(): Electron.NativeImage {
 function updateSettings(patch: Partial<Settings>): void {
   settings = { ...settings, ...patch };
   saveSettings(settingsFile, settings);
-  if (['size', 'sound', 'name', 'coat', 'costumes', 'weatherPlace', 'style', 'speak', 'friend', 'friendName', 'friendCoat'].some((k) => k in patch)) sendSettings();
+  if (['size', 'sound', 'name', 'coat', 'costumes', 'weatherPlace', 'style', 'speak', 'friend', 'friendName', 'friendCoat', 'species', 'cuyCoat', 'friendSpecies', 'friendCuyCoat'].some((k) => k in patch)) sendSettings();
   for (const w of Object.values(panels)) if (w && !w.isDestroyed()) w.webContents.send('settings:changed');
   refreshTray();
 }
@@ -1008,7 +1014,8 @@ function sendSettings(): void {
   const outfit = settings.costumes ? outfitFor(new Date(), south) : null;
   send({
     type: 'settings', size: settings.size, sound: settings.sound, name: settings.name, coat: settings.coat, outfit, style: settings.style, speak: settings.speak,
-    friend: settings.friend ? { name: settings.friendName, coat: settings.friendCoat } : null,
+    species: settings.species, cuyCoat: settings.cuyCoat,
+    friend: settings.friend ? { name: settings.friendName, coat: settings.friendCoat, species: settings.friendSpecies, cuyCoat: settings.friendCuyCoat } : null,
   });
 }
 
@@ -1199,13 +1206,20 @@ function displayMenu(): MenuItemConstructorOptions[] {
   }];
 }
 
+/** Cómo se nombra a tu mascota y su comida en los menús. */
+function words(): { pet: string; icon: string; cookie: string; bone: string; sausage: string } {
+  return settings.species === 'cuy'
+    ? { pet: 'cuy', icon: '🐹', cookie: '🥕 Zanahoria', bone: '🥬 Lechuga', sausage: '🫑 Pimentón (su favorito)' }
+    : { pet: 'perro', icon: '🐶', cookie: '🍪 Galleta', bone: '🦴 Hueso', sausage: '🌭 Salchicha (su favorita)' };
+}
+
 function visibilityMenu(): MenuItemConstructorOptions[] {
   if (userHidden) {
     const left = hideUntil === null ? '' : ` (vuelve en ${Math.max(1, Math.ceil((hideUntil - Date.now()) / 60_000))} min)`;
-    return [{ label: `Mostrar al perro${left}`, click: showPet }];
+    return [{ label: `Mostrar al ${words().pet}${left}`, click: showPet }];
   }
   const items: MenuItemConstructorOptions[] = [{
-    label: 'Ocultar al perro',
+    label: `Ocultar al ${words().pet}`,
     submenu: [
       { label: 'Hasta que lo llame', click: () => hidePet(null) },
       ...HIDE_CHOICES.map(([m, label]) => ({ label: `Por ${label}`, click: () => hidePet(m) })),
@@ -1220,7 +1234,7 @@ function buildMenu(): Menu {
   const glasses = stats.today(Date.now()).water;
   const template: MenuItemConstructorOptions[] = [
     ...snoozeMenu(),
-    ...(settings.name ? [{ label: `🐶 ${settings.name}`, enabled: false }] : []),
+    ...(settings.name ? [{ label: `${words().icon} ${settings.name}`, enabled: false }] : []),
     ...(inMeeting(Date.now()) ? [{ label: '📅 En reunión: avisos en pausa', enabled: false }] : []),
     ...(inDnd(Date.now()) ? [{ label: `🤫 No molestar hasta ${clock(dndUntil!)}`, enabled: false }] : []),
     ...visibilityMenu(),
@@ -1232,9 +1246,9 @@ function buildMenu(): Menu {
         { label: '🍽️ Servir comida', click: () => send({ type: 'meal' }) },
         { type: 'separator' },
         { label: 'Premio sorpresa', click: () => dropAtCursor() },
-        { label: '🍪 Galleta', click: () => dropAtCursor('cookie') },
-        { label: '🦴 Hueso', click: () => dropAtCursor('bone') },
-        { label: '🌭 Salchicha (su favorita)', click: () => dropAtCursor('sausage') },
+        { label: words().cookie, click: () => dropAtCursor('cookie') },
+        { label: words().bone, click: () => dropAtCursor('bone') },
+        { label: words().sausage, click: () => dropAtCursor('sausage') },
         { type: 'separator' },
         { label: '👃 Esconder un premio', click: () => send({ type: 'hide' }) },
       ],
@@ -1242,7 +1256,7 @@ function buildMenu(): Menu {
     {
       label: `Órdenes (${trainingLevel(settings.trainingPoints).label.toLowerCase()})`,
       enabled: shown,
-      submenu: commandMenu(settings.trainingPoints).map(({ cmd, label, known }) => ({
+      submenu: commandMenu(settings.trainingPoints, settings.species).map(({ cmd, label, known }) => ({
         label,
         enabled: known,
         click: () => send({ type: 'command', cmd, chance: obeyChance(settings.trainingPoints) }),
@@ -1260,7 +1274,7 @@ function buildMenu(): Menu {
         { type: 'separator' },
         settings.friend
           ? { label: `👋 Despedir a ${settings.friendName}`, click: () => updateSettings({ friend: false }) }
-          : { label: `🐕 Traer a ${settings.friendName} (un amigo para jugar)`, click: () => updateSettings({ friend: true }) },
+          : { label: `${settings.friendSpecies === 'cuy' ? '🐹' : '🐕'} Traer a ${settings.friendName} (un amigo para jugar)`, click: () => updateSettings({ friend: true }) },
       ],
     },
     { label: tasks.pending.length ? `Mi día (${tasks.pending.length} pendientes)…` : 'Mi día…', click: () => openPanel('day') },
@@ -1357,6 +1371,14 @@ function buildMenu(): Menu {
         checked: settings.size === id,
         click: () => updateSettings({ size: id }),
       })),
+    },
+    {
+      label: 'Mascota',
+      submenu: [
+        ...SPECIES.map(([id, label]) => ({ label, type: 'radio' as const, checked: settings.species === id, click: () => updateSettings({ species: id }) })),
+        { type: 'separator' as const },
+        { label: 'Color y más…', click: () => openPanel('settings') },
+      ],
     },
     ...displayMenu(),
     ...(isMac

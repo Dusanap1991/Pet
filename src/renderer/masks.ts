@@ -64,5 +64,14 @@ export interface Transitions {
   stops: number[][];
   /** Punta del hocico en los videos con la cabeza abajo. */
   mouth: Record<string, number[][]>;
+  /** Lo alto de la cabeza, en los videos en que la baja. */
+  crown: Record<string, number[][]>;
+  /** A qué pose representativa se parece cada cuadro. */
+  near: Record<string, number[]>;
+  /** Mallas de cada cambio: desde cuál (en flows.bin) y a qué cuadro lleva cada pose. */
+  flows: Record<string, { at: number; to: number[] }>;
+  /** Puntos de la malla y cuántos px vale cada paso. */
+  grid: number[];
+  unit: number;
 }
 export const TRANSITIONS: Transitions = transitions;

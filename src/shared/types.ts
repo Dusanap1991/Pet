@@ -2,6 +2,9 @@
 
 export type PetSize = 's' | 'm' | 'l';
 export type Coat = 'red' | 'blacktan' | 'chocolate' | 'cream' | 'dapple';
+/** Qué mascota es. */
+export type Species = 'dog' | 'cuy';
+export type CuyCoat = 'tricolor' | 'canela' | 'dorado' | 'blanco' | 'negro' | 'gris';
 export type Outfit = 'santa' | 'witch' | 'scarf' | null;
 export type DogStyle = '2d' | '3d' | 'photo';
 export type DogCommand = 'sit' | 'lie' | 'spin' | 'bark' | 'stay' | 'shake' | 'yawn' | 'bow' | 'sleep' | 'look' | 'tilt';
@@ -26,8 +29,10 @@ export type PetEvent =
   | { type: 'notice'; text: string }
   | {
       type: 'settings'; size: PetSize; sound: boolean; name: string; coat: Coat; outfit: Outfit; style: DogStyle; speak: boolean;
-      /** El segundo perro (o null si no hay). */
-      friend: { name: string; coat: Coat } | null;
+      /** Tu mascota, y de qué color si es un cuy. */
+      species: Species; cuyCoat: CuyCoat;
+      /** La segunda mascota (o null si no hay). */
+      friend: { name: string; coat: Coat; species: Species; cuyCoat: CuyCoat } | null;
     }
   | { type: 'eyes' }
   | { type: 'stretch' }

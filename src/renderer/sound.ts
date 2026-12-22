@@ -1,3 +1,5 @@
+import type { Species } from '../shared/types';
+
 /** Ladridos sintetizados (sin archivos de audio). Solo suenan si los activas en Ajustes. */
 let ctx: AudioContext | null = null;
 let noise: AudioBuffer | null = null;
@@ -52,12 +54,41 @@ function woof(a: AudioContext, t: number, pitch: number, volume: number): void {
   }
 }
 
-/** `times` ladridos seguidos, sincronizados con la animación (uno cada 0,42 s). */
+/** El chillido del cuy: un silbido que sube ("cuuuy"). */
+function wheek(a: AudioContext, t: number, pitch: number, volume: number): void {
+  const out = a.createGain();
+  out.gain.setValueAtTime(0.0001, t);
+  out.gain.exponentialRampToValueAtTime(volume * 0.55, t + 0.04);
+  out.gain.setValueAtTime(volume * 0.55, t + 0.2);
+  out.gain.exponentialRampToValueAtTime(0.0001, t + 0.33);
+  out.connect(a.destination);
+  for (const [mult, level] of [[1, 1], [2, 0.32], [3, 0.12]]) {
+    const o = a.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(780 * pitch * mult, t);
+    o.frequency.exponentialRampToValueAtTime(1250 * pitch * mult, t + 0.13);
+    o.frequency.exponentialRampToValueAtTime(2350 * pitch * mult, t + 0.31);
+    const g = a.createGain();
+    g.gain.value = level;
+    o.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + 0.35);
+  }
+}
+
+let speaker: Species = 'dog';
+/** Quién hace los sonidos: el perro ladra, el cuy chilla. */
+export function setVoice(species: Species): void {
+  speaker = species;
+}
+
+/** `times` ladridos (o chillidos) seguidos, sincronizados con la animación (uno cada 0,42 s). */
 export function bark(times = 1, volume = 0.22): void {
   const a = audio();
   if (!a) return;
   const t0 = a.currentTime + 0.02;
-  for (let i = 0; i < times; i++) woof(a, t0 + i * 0.42, 1 + (Math.random() - 0.5) * 0.12, volume);
+  const say = speaker === 'cuy' ? wheek : woof;
+  for (let i = 0; i < times; i++) say(a, t0 + i * 0.42, 1 + (Math.random() - 0.5) * 0.12, volume);
 }
 
 // ------------------------------------------------------------ ambiente

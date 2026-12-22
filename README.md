@@ -203,6 +203,17 @@ Otros comandos:
 | `npm run dist` | Genera el instalador para el sistema en el que estás (queda en `release/`). |
 | `npm run icons` | Regenera los íconos con la cara del perro de los videos (necesita Python con numpy y Pillow, y ffmpeg). |
 
+## Otras mascotas
+
+En el menú **Mascota** (o en Ajustes) puedes cambiar el perro por un **cuy**, y el amigo
+también puede ser perro o cuy. El cuy tiene seis colores, su propia comida (zanahoria,
+lechuga y pimentón), chilla en vez de ladrar y salta de alegría ("popcorn"). El resto
+funciona igual: avisos, tareas, órdenes, juegos.
+
+Usa el mismo comportamiento que el perro (`src/renderer/dog/dog.ts`) con otro cuerpo
+(`src/renderer/cuy/`): las partes se pintan pelo a pelo una vez y después solo se mueven.
+Para uno realista hacen falta videos: ver [media/clips/CUY.md](media/clips/CUY.md).
+
 ## Cómo está hecho
 
 Electron + TypeScript, sin dependencias en tiempo de ejecución.
@@ -227,9 +238,12 @@ cuadro rehace el cuerpo, el cuello, las patas, el hocico y la cola como tubos co
 volumen a partir de los puntos clave, así que todas las animaciones sirven en
 los dos estilos.
 
-El estilo realista encadena los videos sin saltos (`src/renderer/dogvideo.ts`): parte,
-frena, gira, se sienta y se echa con tramos filmados, y entra a cada video por el cuadro
-cuya pose más se parece a la que se ve (`scripts/clips/transitions.py` lo calcula).
+El estilo realista dibuja todo en un solo lienzo (`src/renderer/dogvideo.ts`): el cuadro
+anterior se queda hasta que el nuevo está listo, así que el perro nunca desaparece. Parte,
+frena, gira, se sienta y se echa con tramos filmados, y para pasar de un video a otro no
+mezcla imágenes: **lleva cada parte del cuerpo** de una pose a la otra con una malla
+(`src/renderer/morph.ts`, WebGL). Las mallas se calculan antes, con un modelo de flujo
+óptico (`scripts/clips/flows.py`); sin WebGL se usa un fundido.
 
 La ventana del perro se compila en módulos separados: el código principal
 (`renderer.js`, ~70 KB) arranca primero; Three.js solo se carga si eliges el

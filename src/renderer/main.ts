@@ -1,4 +1,4 @@
-import { SIZE_SCALE, type Coat, type DogStyle, type PetBridge, type PetEvent, type PetReport, type PetSize } from '../shared/types';
+import { SIZE_SCALE, type Coat, type CuyCoat, type DogStyle, type Species, type PetBridge, type PetEvent, type PetReport, type PetSize } from '../shared/types';
 import { Ball } from './ball';
 import type { DogVideo } from './dogvideo';
 import { DogView } from './dogview';
@@ -6,7 +6,7 @@ import { FRIEND_SIZE, Friend } from './friend';
 import { TimerPill } from './timer';
 import { DEMO_TASKBAR, setupDemo } from './demo';
 import { type Dog, type DogHooks, type World } from './dog/dog';
-import { bark, setAmbient } from './sound';
+import { bark, setAmbient, setVoice } from './sound';
 import { STR } from './strings';
 import { FOOD_NAME, Treats, type TreatKind } from './treats';
 
@@ -181,11 +181,12 @@ const bubble = mainView.bubble;
 /** El segundo perro (si lo trajiste). */
 let friend: Friend | null = null;
 
-function setFriend(want: { name: string; coat: Coat } | null): void {
+function setFriend(want: { name: string; coat: Coat; species: Species; cuyCoat: CuyCoat } | null): void {
   if (want && (!friend || friend.leaving)) {
     friend?.view.destroy();
     friend = new Friend(stage, scale, want.name, hooksFor(true));
     friend.view.setLook(want.coat, look.outfit);
+    friend.view.setSpecies(want.species, want.cuyCoat);
     void friend.view.setStyle(style);
     friend.view.size();
     friend.dog.night = dog.night;
@@ -193,6 +194,8 @@ function setFriend(want: { name: string; coat: Coat } | null): void {
   } else if (want && friend) {
     friend.name = want.name;
     friend.view.setLook(want.coat, look.outfit);
+    friend.view.setSpecies(want.species, want.cuyCoat);
+    void friend.view.setStyle(style);
   } else if (!want && friend && !friend.leaving) {
     friend.leave(performance.now());
   }
@@ -270,7 +273,7 @@ function handle(e: PetEvent): void {
     case 'treat': {
       const kind = e.kind ?? TREAT_KINDS[Math.floor(Math.random() * TREAT_KINDS.length)];
       dropTreat(kind, e.x);
-      if (!e.kind) dog.remind(`Sorpresa: ¡${FOOD_NAME[kind]}!`, 2200);
+      if (!e.kind) dog.remind(`Sorpresa: ¡${FOOD_NAME[mainView.species][kind]}!`, 2200);
       break;
     }
     case 'meal':
@@ -292,9 +295,9 @@ function handle(e: PetEvent): void {
       const ok = dog.command(e.cmd, e.chance);
       if (ok) {
         report('obeyed');
-        const praise = ['¡Hecho! 🐾', '¡Listo, jefe!', '¿Así? 🐶', '¡Mírame!'];
+        const praise = ['¡Hecho! 🐾', '¡Listo, jefe!', mainView.species === 'cuy' ? '¿Así? 🐹' : '¿Así? 🐶', '¡Mírame!'];
         // Solo el globo: un aviso normal lo haría ladrar y deshacer la orden.
-        bubble.say(e.cmd === 'bark' ? '¡Guau! ¡Guau!' : e.cmd === 'stay' ? 'Quieto… 🧘 (no me muevo)' : e.cmd === 'sleep' ? 'Zzz… (te estoy mirando)' : praise[Math.floor(Math.random() * praise.length)], 2500);
+        bubble.say(e.cmd === 'bark' ? (mainView.species === 'cuy' ? '¡Cuy! ¡Cuy!' : '¡Guau! ¡Guau!') : e.cmd === 'stay' ? 'Quieto… 🧘 (no me muevo)' : e.cmd === 'sleep' ? 'Zzz… (te estoy mirando)' : praise[Math.floor(Math.random() * praise.length)], 2500);
         if (e.cmd === 'bark' && soundOn && !dnd) bark(2);
         // El amigo a veces lo imita.
         const cmd = e.cmd;
@@ -331,6 +334,9 @@ function handle(e: PetEvent): void {
       look.outfit = e.outfit;
       mainView.setLook(e.coat, e.outfit);
       style = e.style;
+      mainView.setSpecies(e.species, e.cuyCoat);
+      treats.species = e.species;
+      setVoice(e.species);
       void mainView.setStyle(e.style);
       if (friend && !friend.leaving) void friend.view.setStyle(e.style);
       setFriend(e.friend ?? null);
@@ -387,8 +393,9 @@ function onAte(kind: TreatKind | 'meal', by: DogView | null = null): void {
   report(`treat-${kind}` as PetReport);
   if (kind === 'sausage') {
     const v = by ?? mainView;
-    if (by) by.bubble.say('¡Salchicha! 🌭', 2500);
-    else dog.remind('¡Salchicha! ¡Mi favorita! 🌭', 3500);
+    const [food, fav] = mainView.species === 'cuy' ? ['¡Pimentón! 🫑', '¡Pimentón! ¡Mi favorito! 🫑'] : ['¡Salchicha! 🌭', '¡Salchicha! ¡Mi favorita! 🌭'];
+    if (by) by.bubble.say(food, 2500);
+    else dog.remind(fav, 3500);
     const h = v.dog.headOffset();
     for (let i = 0; i < 3; i++) v.fx.heart(h.x, h.y - 22 * v.dog.scale, v.dog.scale);
   }

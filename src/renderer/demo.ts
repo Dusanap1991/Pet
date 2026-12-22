@@ -47,14 +47,18 @@ export function setupDemo(emit: (e: PetEvent) => void): void {
   add('Triste', () => emit({ type: 'mood', joy: 10, food: 10 }));
   add('Feliz', () => emit({ type: 'mood', joy: 90, food: 90 }));
   add('Tareas', () => emit({ type: 'notice', text: '¡Buen día! Para hoy tienes 2:\n• Enviar informe\n• Llamar a Ana' }));
-  const look = { size: 'm' as const, sound: false, name: '', style: '2d' as '2d' | '3d' | 'photo', speak: false, friend: null as { name: string; coat: 'chocolate' } | null };
+  const look = { size: 'm' as const, sound: false, name: '', style: '2d' as '2d' | '3d' | 'photo', speak: false, species: 'dog' as 'dog' | 'cuy', cuyCoat: 'tricolor' as const, friend: null as { name: string; coat: 'chocolate'; species: 'dog' | 'cuy'; cuyCoat: 'dorado' } | null };
   const styles = ['2d', 'photo', '3d'] as const;
   add('Estilo: dibujo / realista / 3D', () => {
     look.style = styles[(styles.indexOf(look.style) + 1) % styles.length];
     emit({ type: 'settings', ...look, coat: 'red', outfit: null });
   });
+  add('Mascota: perro / cuy', () => {
+    look.species = look.species === 'dog' ? 'cuy' : 'dog';
+    emit({ type: 'settings', ...look, coat: 'red', outfit: null });
+  });
   add('Amigo', () => {
-    look.friend = look.friend ? null : { name: 'Canela', coat: 'chocolate' };
+    look.friend = look.friend ? null : { name: 'Canela', coat: 'chocolate', species: look.species === 'dog' ? 'cuy' : 'dog', cuyCoat: 'dorado' };
     emit({ type: 'settings', ...look, coat: 'red', outfit: null });
   });
   add('Navidad', () => emit({ type: 'settings', ...look, coat: 'red', outfit: 'santa' }));

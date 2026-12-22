@@ -38,3 +38,11 @@ test('el amigo: nombre limpio (o el de siempre si queda vacío) y un pelaje vál
   assert.equal(bad.friendName, DEFAULT_SETTINGS.friendName);
   assert.equal(bad.friendCoat, DEFAULT_SETTINGS.friendCoat);
 });
+
+test('la mascota puede ser perro o cuy, cada una con sus colores', () => {
+  assert.equal(DEFAULT_SETTINGS.species, 'dog');
+  const s = sanitizeSettings({ species: 'cuy', cuyCoat: 'negro', friendSpecies: 'cuy', friendCuyCoat: 'gris' });
+  assert.deepEqual([s.species, s.cuyCoat, s.friendSpecies, s.friendCuyCoat], ['cuy', 'negro', 'cuy', 'gris']);
+  const bad = sanitizeSettings({ species: 'gato', cuyCoat: 'verde' });
+  assert.deepEqual([bad.species, bad.cuyCoat], ['dog', 'tricolor']);
+});

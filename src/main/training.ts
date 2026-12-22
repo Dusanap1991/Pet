@@ -1,4 +1,4 @@
-import type { DogCommand } from '../shared/types';
+import type { DogCommand, Species } from '../shared/types';
 
 /** Entrenamiento: con cada orden cumplida obedece más seguido (y más rápido si lo premias). */
 export const TRAINING_FULL = 30;
@@ -36,12 +36,12 @@ export const COMMANDS: { cmd: DogCommand; label: string; level: number }[] = [
 ];
 const LEVEL_NAMES = ['', 'Cachorro', 'Aprendiendo', 'Obediente', 'Experto'];
 
-export function commandMenu(points: number): { cmd: DogCommand; label: string; known: boolean }[] {
+export function commandMenu(points: number, species: Species = 'dog'): { cmd: DogCommand; label: string; known: boolean }[] {
   const { level } = trainingLevel(points);
   return COMMANDS.map((c) => ({
     cmd: c.cmd,
     known: c.level <= level,
-    label: c.level <= level ? c.label : `🔒 ${c.label.replace(/^\S+ /, '')} (nivel ${LEVEL_NAMES[c.level]})`,
+    label: c.level <= level ? (c.cmd === 'bark' && species === 'cuy' ? '🗣️ Habla (chilla)' : c.label) : `🔒 ${c.label.replace(/^\S+ /, '')} (nivel ${LEVEL_NAMES[c.level]})`,
   }));
 }
 

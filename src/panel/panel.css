@@ -164,3 +164,7 @@ button.icon:hover {
 .status.error {
   color: var(--danger);
 }
+
+[hidden] {
+  display: none !important;
+}

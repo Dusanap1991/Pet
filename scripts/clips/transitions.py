@@ -26,8 +26,15 @@ STEP = 3
 X0, X1, Y0, Y1 = -440, 440, -480, 24
 GRID = (88, 50)
 # Los clips que se ven una vez se empiezan desde el principio, salvo que se diga hasta qué cuadro se puede entrar.
+# Videos en que baja la cabeza por debajo del lomo.
+CROWN = ['comer', 'atrapar', 'olfatear', 'dormir', 'echado', 'estirarse', 'echarse', 'pararse', 'frenar']
 MOUTH = ['comer', 'atrapar', 'olfatear']
 ENTRY = {'frenar': 46, 'echarse': 52, 'arrancar': 8, 'pararse': 12, 'sentarse': 10, 'levantarse': 10, 'estirarse': 6}
+
+
+def heads(name):
+    with open(os.path.join(DIR, f'{name}.mask.json')) as fh:
+        return json.load(fh)['head']
 
 
 def features(name, clip):
@@ -62,6 +69,27 @@ def mouth(clip):
     return out
 
 
+def crown(clip, heads):
+    """Lo alto de la cabeza, también cuando la baja (ahí lo más alto del perro es el lomo)."""
+    w, h = clip['width'], clip['height']
+    raw = subprocess.run(
+        ['ffmpeg', '-v', 'error', '-c:v', 'libvpx-vp9', '-i', os.path.join(DIR, clip['file']), '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'],
+        capture_output=True, check=True).stdout
+    out = []
+    for f, (hx, hy) in zip(np.frombuffer(raw, np.uint8).reshape(-1, h, w, 4), heads):
+        solid = f[..., 3] > 128
+        cols = np.nonzero(solid.any(axis=0))[0]
+        front = cols.max()
+        if front - hx > 175:
+            tops = solid.argmax(axis=0)
+            zone = np.arange(max(0, front - 125), front - 25)
+            zone = zone[solid[:, zone].any(axis=0)]
+            y = tops[zone].min()
+            hx, hy = float(np.median(zone[tops[zone] <= y + 4])), float(y)
+        out.append([round(hx), round(hy)])
+    return out
+
+
 def main():
     with open(os.path.join(DIR, 'manifest.json')) as fh:
         clips = json.load(fh)['clips']
@@ -74,6 +102,9 @@ def main():
                 continue
             last = len(fb) if clips[b]['loop'] else ENTRY.get(b, 0) + 1
             cand = fb[:last]
+            if b == 'girar':
+                # Empieza mirando al revés de como termina: se compara con el perro espejado.
+                cand = cand.reshape(len(cand), GRID[1], GRID[0], 4)[:, :, ::-1].reshape(len(cand), -1)
             best, dist = [], ''
             for k in range(0, len(fa), STEP):
                 d = np.abs(cand - fa[k]).mean(axis=1)
@@ -91,7 +122,7 @@ def main():
         d = np.abs(stop[:ENTRY['frenar']] - f).mean(axis=1)
         stops.append([int(s + np.argmin(d[s:s + stride])) for s in range(0, len(d) - stride // 2, stride)])
     with open(os.path.join(DIR, 'transitions.json'), 'w') as fh:
-        json.dump({'step': STEP, 'enter': enter, 'stops': stops, 'mouth': {n: mouth(clips[n]) for n in MOUTH}}, fh, separators=(',', ':'))
+        json.dump({'step': STEP, 'enter': enter, 'stops': stops, 'mouth': {n: mouth(clips[n]) for n in MOUTH}, 'crown': {n: crown(clips[n], heads(n)) for n in CROWN}}, fh, separators=(',', ':'))
     print(f'transitions.json: {len(enter)} pares, {os.path.getsize(fh.name) // 1024} KB')
     show = ['quieto>arrancar', 'frenar>quieto', 'quieto>feliz', 'sentado>echarse', 'sentarse>sentado', 'levantarse>quieto', 'girar>caminar', 'girar>quieto', 'quieto>girar', 'caminar>correr', 'echarse>echado', 'echado>dormir']
     for k in show:

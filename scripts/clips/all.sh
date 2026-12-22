@@ -9,3 +9,4 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 printf '%s\n' "$@" | xargs -P "$CORES" -I{} sh -c 'python3 scripts/clips/process.py {} > /tmp/clip-{}.log 2>&1 && echo "listo {}" || { echo "FALLÓ {}"; tail -5 /tmp/clip-{}.log; }'
 python3 scripts/clips/transitions.py | head -1
 python3 scripts/clips/check.py
+echo "Falta recalcular las mallas de movimiento: python3 scripts/clips/flows.py"

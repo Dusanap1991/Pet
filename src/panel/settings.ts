@@ -31,6 +31,12 @@ interface PanelSettings {
   friend: boolean;
   friendName: string;
   friendCoat: string;
+  species: string;
+  speciesList: [string, string][];
+  cuyCoat: string;
+  cuyCoats: [string, string][];
+  friendSpecies: string;
+  friendCuyCoat: string;
 }
 
 const set = (patch: Partial<PanelSettings>): Promise<unknown> => panel().invoke('settings:set', patch);
@@ -60,8 +66,28 @@ function showStatus(text: string, kind: 'ok' | 'error' | '' = ''): void {
   status.className = `status ${kind}`;
 }
 
+/** Los menús de mascota y color: se llenan una vez y muestran solo lo que corresponde. */
+function loadSpecies(s: PanelSettings): void {
+  const fill = (id: 'species' | 'cuyCoat' | 'friendSpecies' | 'friendCuyCoat', options: [string, string][]): void => {
+    const el = $<HTMLSelectElement>(id);
+    if (el.options.length === 0) {
+      for (const [value, label] of options) el.add(new Option(label, value));
+      el.addEventListener('change', () => void set({ [id]: el.value }));
+    }
+    el.value = s[id];
+    if (id.startsWith('friend')) el.disabled = !s.friend;
+  };
+  fill('species', s.speciesList);
+  fill('friendSpecies', s.speciesList);
+  fill('cuyCoat', s.cuyCoats);
+  fill('friendCuyCoat', s.cuyCoats);
+  for (const el of document.querySelectorAll<HTMLElement>('[data-for]')) el.hidden = el.dataset.for !== s.species;
+  for (const el of document.querySelectorAll<HTMLElement>('[data-friend]')) el.hidden = el.dataset.friend !== s.friendSpecies;
+}
+
 async function load(): Promise<void> {
   const s = await panel().invoke<PanelSettings>('settings:get');
+  loadSpecies(s);
   if (document.activeElement !== name) name.value = s.name;
   if (document.activeElement !== url) url.value = s.calendarUrl;
   lead.value = String(s.meetingLeadMin);

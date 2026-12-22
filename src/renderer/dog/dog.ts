@@ -23,6 +23,24 @@ export interface World {
   cursorKnown: boolean;
 }
 
+export interface PetView {
+  state: DogState;
+  posture: Posture;
+  stateT: number;
+  stateDur: number;
+  facing: 1 | -1;
+  gaitPhase: number;
+  moving: boolean;
+  squash: number;
+  rot: number;
+  pivotX: number;
+  pivotY: number;
+  looking: boolean;
+  blink: boolean;
+  lift: number;
+  scale: number;
+}
+
 export interface TreatTarget {
   x: number;
   landed: boolean;
@@ -154,6 +172,10 @@ export class Dog {
   private chaseFor = 0;
   mouthHint: { x: number; y: number } | null = null;
   /** Velocidades medidas en los videos (unidades/s), para que las patas no patinen. */
+  /** Hasta dónde llega el hocico (el cuy es más corto). */
+  reach = MOUTH_REACH;
+  /** Otra mascota con su propio dibujo: ella dice dónde están su cabeza y su boca. */
+  other = false;
   photoSpeeds: { walk: number | null; run: number | null; sniff: number | null } = { walk: null, run: null, sniff: null };
   /** Velocidad del suelo del cuadro de video que se ve ahora (estilo realista). */
   photoGround: (() => number | null) | null = null;
@@ -170,6 +192,7 @@ export class Dog {
   private faceUserT = 0;
   /** El mouse está encima (lo avisa la ventana). */
   hovering = false;
+  private fastT = 0;
   private hoverT = 0;
   private lookT = 0;
   private lookCool = 0;
@@ -231,6 +254,27 @@ export class Dog {
   }
 
   /** Lo que necesita el estilo realista (video) en este cuadro. */
+  /** Lo que necesita saber otra mascota para dibujarse. */
+  petView(): PetView {
+    return {
+      state: this.state,
+      posture: this.posture,
+      stateT: this.stateT,
+      stateDur: this.stateDur,
+      facing: this.facing,
+      gaitPhase: this.gaitPhase,
+      moving: this.movingT > 0,
+      squash: this.squash,
+      rot: this.rot,
+      pivotX: this.grabDX,
+      pivotY: this.grabDY,
+      looking: this.lookT > 0 && ['idle', 'sit', 'lie', 'alert', 'happy'].includes(this.state),
+      blink: this.blinkT > 0,
+      lift: Math.max(0, (this.world.floorY - this.y) / this.scale),
+      scale: this.scale,
+    };
+  }
+
   videoView(): VideoView {
     return {
       state: this.state,
@@ -306,7 +350,7 @@ export class Dog {
 
   /** Posición de la cabeza respecto del punto de apoyo, en píxeles. */
   headOffset(): { x: number; y: number } {
-    if (this.photo && this.headHint) return this.headHint;
+    if ((this.photo || this.other) && this.headHint) return this.headHint;
     return { x: this.pose.headX * this.facing * this.scale, y: this.pose.headY * this.scale };
   }
 
@@ -640,7 +684,7 @@ export class Dog {
     const hangTarget = this.state === 'drag' ? clamp((world.floorY - this.y) / (70 * this.scale), 0, 1) : 0;
     this.hang += (hangTarget - this.hang) * (1 - Math.exp(-(this.state === 'drag' ? 9 : 16) * dt));
     const lift = (world.floorY - this.y) / this.scale;
-    if (this.state !== 'drag') this.frontOn = false;
+    if (this.state !== 'drag' || this.other) this.frontOn = false;
     // En video cuelga de tu mano apenas lo levantas; dibujado, desde más arriba.
     else if (lift > (this.photo ? 8 : FRONT_ON)) this.frontOn = true;
     else if (lift < (this.photo ? 2 : FRONT_OFF)) this.frontOn = false;
@@ -775,7 +819,7 @@ export class Dog {
           this.enter('alert', 0.7);
           break;
         }
-        const reach = MOUTH_REACH * this.scale;
+        const reach = this.reach * this.scale;
         // Se detiene con el hocico sobre el premio, del lado desde el que viene.
         const side = treat.x >= this.x ? 1 : -1;
         this.targetX = treat.x - side * reach;
@@ -824,7 +868,7 @@ export class Dog {
           this.enter('idle', rand(1, 2));
           break;
         }
-        const reach = MOUTH_REACH * this.scale;
+        const reach = this.reach * this.scale;
         const side = ball.x >= this.x ? 1 : -1;
         this.targetX = ball.x - side * reach;
         const [lo, hi] = this.bounds();
@@ -847,7 +891,7 @@ export class Dog {
           // Te la trae: camina hacia donde está el cursor.
           const [lo, hi] = this.bounds();
           const w = this.world;
-          const reach = MOUTH_REACH * this.scale;
+          const reach = this.reach * this.scale;
           const goal = w.cursorKnown ? w.cursorX : (lo + hi) / 2;
           this.targetX = clamp(goal + (goal >= this.x ? -reach : reach) * 0.7, lo, hi);
           this.enter('carry');
@@ -893,7 +937,7 @@ export class Dog {
         if (laser) {
           // Persigue el punto del láser mientras esté encendido.
           // Llega con la nariz sobre el punto (el perro del video tiene la cabeza más adelante que el dibujo).
-          const reach = (this.photo ? MOUTH_REACH * 1.12 : MOUTH_REACH - 20) * this.scale;
+          const reach = (this.photo ? this.reach * 1.12 : this.reach - 20) * this.scale;
           const side = laser.x >= this.x ? 1 : -1;
           const [lo, hi] = this.bounds();
           this.targetX = clamp(laser.x - side * reach, lo, hi);
@@ -932,7 +976,7 @@ export class Dog {
           this.spawnHeart();
           break;
         }
-        const reach = (MOUTH_REACH - 12) * this.scale;
+        const reach = (this.reach - 12) * this.scale;
         const side = w.cursorX >= this.x ? 1 : -1;
         const [lo, hi] = this.bounds();
         this.targetX = clamp(w.cursorX - side * reach, lo, hi);
@@ -967,7 +1011,7 @@ export class Dog {
           this.enter('idle', 1);
           break;
         }
-        const reach = MOUTH_REACH * this.scale;
+        const reach = this.reach * this.scale;
         const [lo, hi] = this.bounds();
         if (this.moveToward(dt, 24)) {
           const near = Math.abs(hidden.x - this.x) < reach * 1.25 && this.searchSpan < reach * 0.9;
@@ -1098,6 +1142,8 @@ export class Dog {
       const v = Math.hypot(w.cursorX - this.lastCX, w.cursorY - this.lastCY) / dt;
       this.cursorSpeed += (Math.min(v, 5000) - this.cursorSpeed) * (1 - Math.exp(-6 * dt));
     }
+    // Para invitarlo a jugar hay que mover el mouse rápido un rato, no solo pasar por ahí.
+    this.fastT = this.cursorSpeed > 900 ? this.fastT + dt : 0;
     this.lastCX = w.cursorX;
     this.lastCY = w.cursorY;
     this.chaseCooldown = Math.max(0, this.chaseCooldown - dt);
@@ -1115,7 +1161,8 @@ export class Dog {
   private noticeCursor(): boolean {
     const w = this.world;
     if (!w.cursorKnown || this.chaseCooldown > 0 || this.awayMode || this.focusMode || this.sad) return false;
-    if (this.cursorSpeed < 900 || !this.cursorLow() || Math.abs(w.cursorX - this.x) > 450 * this.scale) return false;
+    const away = Math.abs(w.cursorX - this.x);
+    if (this.hovering || this.fastT < 0.3 || !this.cursorLow() || away < 120 * this.scale || away > 450 * this.scale) return false;
     this.enter('bow', 0.55);
     return true;
   }
@@ -1275,7 +1322,7 @@ export class Dog {
   }
 
   private mouthOffset(): { x: number; y: number } {
-    if (this.photo && this.mouthHint) return this.mouthHint;
+    if ((this.photo || this.other) && this.mouthHint) return this.mouthHint;
     const p = this.pose;
     const mx = p.headX + 9 + Math.cos(p.snoutAng) * 26;
     const my = p.headY + 3.5 + Math.sin(p.snoutAng) * 26 + 5;

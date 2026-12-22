@@ -13,6 +13,7 @@ type ClipName = keyof typeof manifest.clips;
 type Clip = (typeof manifest.clips)[ClipName];
 
 import type { Mask, MaskTable, Transitions } from './masks';
+import { Morpher, STAGE, type MorphSide } from './morph';
 
 /**
  * Las siluetas pesan más de 1 MB y solo cambian cuando cambian los videos, así
@@ -29,6 +30,17 @@ function loadMasks(): void {
     LINKS = m.TRANSITIONS;
   });
 }
+/** Mallas para llevar al perro de una pose a otra (scripts/clips/flows.py). */
+let FLOWS: Uint8Array | null = null;
+let flowsLoading: Promise<void> | null = null;
+function loadFlows(base: string): void {
+  flowsLoading ??= (async () => {
+    const res = await fetch(`${base}flows.bin`);
+    if (!res.ok || !res.body) throw new Error(`flows.bin: ${res.status}`);
+    FLOWS = new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  })().catch((err) => console.warn('Sin mallas de movimiento, se usa un fundido:', err));
+}
+
 const decoded = new Map<string, Uint8Array>();
 function bits(m: Mask, name: ClipName, frame: number): Uint8Array {
   const key = `${name}:${frame}`;
@@ -122,9 +134,11 @@ const FRONT_CLIPS = new Set<ClipName>(['colgando', 'frente', 'ladear']);
 const LOOKS: Partial<Record<ClipName, [number, number]>> = { mirar: [17, 27], mirarSentado: [17, 27], mirarEchado: [17, 27], ladear: [14, 26] };
 const HOLD_RATE = 0.3;
 
-/** Fundido entre videos: corto si las poses calzan, más largo si no. */
-const FADE_MIN_MS = 60;
-const FADE_PER_DIFF_MS = 15;
+/** Cuánto demora en pasar de una pose a otra: más si las poses son más distintas. */
+const MORPH_MIN_MS = 140;
+const MORPH_PER_DIFF_MS = 28;
+/** Sin malla para ese cambio: fundido corto. */
+const FADE_MS = 110;
 /** De pie y quieto: desde aquí se parte a caminar con el video de partida. */
 const STANDING = new Set<ClipName>(['quieto', 'feliz', 'ladrar', 'sacudirse', 'estirarse', 'frenar', 'comer', 'mirar', 'atrapar']);
 
@@ -149,7 +163,10 @@ export class DogVideo {
   private shownFacing: 1 | -1 | 0 = 0;
   private turnSince = 0;
   /** Video anterior, desvaneciéndose bajo el actual. */
-  private fading: { name: ClipName; flip: boolean; until: number } | null = null;
+  private fading: { name: ClipName; flip: boolean; since: number; ms: number; diff: number; at: number; flow: Uint8Array | null | undefined } | null = null;
+  /** Videos con el cuadro pedido ya listo para dibujar. */
+  private readonly fresh = new Set<ClipName>();
+  private filter = '';
   private stopping = false;
   /** Ya terminó esta mirada: no la repite hasta la próxima. */
   private looked: ClipName | null = null;
@@ -168,24 +185,24 @@ export class DogVideo {
   /** Cuándo se vio cada video por última vez (los que no se usan hace rato se descargan). */
   private readonly lastUsed = new Map<ClipName, number>();
   /** Video pedido que todavía está cargando: mientras tanto sigue el anterior. */
-  private pending: { name: ClipName; rate: number; since: number; from: number; diff: number; sought: boolean } | null = null;
+  private pending: { name: ClipName; rate: number; since: number; from: number; diff: number; sought: boolean; after: number } | null = null;
+  /** Hay que cambiar ya (corre, come, lo tomaste): no espera una pose mejor. */
+  private hurry = false;
+  /** Velocidad que le toca al video actual. */
+  private rate = 1;
   private lastSweep = 0;
 
-  constructor(parent: HTMLElement, before: Element | null, private readonly base: string) {
+  constructor(private readonly base: string) {
     loadMasks();
+    loadFlows(base);
     for (const name of Object.keys(manifest.clips) as ClipName[]) {
       const clip = manifest.clips[name];
       const v = document.createElement('video');
-      v.className = 'dog-video';
       v.muted = true;
       v.playsInline = true;
       v.preload = 'auto';
       v.loop = clip.loop;
-      v.style.width = `${clip.width}px`;
-      v.style.height = `${clip.height}px`;
-      v.style.visibility = 'hidden';
       v.addEventListener('ended', () => this.onEnded(name));
-      parent.insertBefore(v, before);
       this.videos.set(name, v);
     }
     for (const name of ALWAYS_LOADED) this.load(name);
@@ -195,7 +212,6 @@ export class DogVideo {
     if (this.loaded.has(name)) return;
     const clip = manifest.clips[name];
     const v = this.videos.get(name)!;
-    v.poster = `${this.base}${clip.poster}`;
     v.src = `${this.base}${clip.file}`;
     this.loaded.add(name);
   }
@@ -205,9 +221,9 @@ export class DogVideo {
     if (!v || !this.loaded.has(name)) return;
     v.pause();
     v.removeAttribute('src');
-    v.removeAttribute('poster');
     v.load();
     this.loaded.delete(name);
+    this.fresh.delete(name);
   }
 
   /**
@@ -225,7 +241,7 @@ export class DogVideo {
 
   /** Filtro de color (el amigo usa el mismo video con otro pelaje). */
   setFilter(filter: string): void {
-    for (const v of this.videos.values()) v.style.filter = filter;
+    this.filter = filter;
   }
 
   /** Saca los videos de la página (cuando se va el amigo). */
@@ -234,7 +250,6 @@ export class DogVideo {
       v.pause();
       v.removeAttribute('src');
       v.load();
-      v.remove();
     }
     this.videos.clear();
     this.current = null;
@@ -243,7 +258,6 @@ export class DogVideo {
   setVisible(on: boolean): void {
     this.visible = on;
     for (const [name, v] of this.videos) {
-      v.style.display = on ? '' : 'none';
       if (!on) v.pause();
       else if (name === this.current) void v.play().catch(() => {});
     }
@@ -307,7 +321,7 @@ export class DogVideo {
     const m = name && MASKS?.[name];
     if (!name || !m) return null;
     const f = this.frameOf(name);
-    const [hx, hy] = m.head[f];
+    const [hx, hy] = LINKS?.crown?.[name]?.[f] ?? m.head[f];
     const [nx, ny] = LINKS?.mouth[name]?.[f] ?? m.nose[f];
     return { head: this.toScreen(hx, hy), nose: this.toScreen(nx, ny) };
   }
@@ -467,44 +481,49 @@ export class DogVideo {
     if (this.pending?.name !== name) {
       this.load(name);
       const link = this.current ? LINKS?.enter[`${this.current}>${name}`] : undefined;
-      // Un par de cuadros más adelante: lo que tarda en aparecer.
-      const at = link ? Math.min(link.f.length - 1, Math.floor((this.frameOf(this.current!) + 2) / LINKS!.step)) : 0;
-      this.pending = { name, rate, since: now, from: from ?? link?.f[at] ?? 0, diff: link ? Number(link.d[at]) : 6, sought: false };
+      let frame = this.current ? this.frameOf(this.current) + 2 : 0;
+      let at = link ? Math.min(link.f.length - 1, Math.floor(frame / LINKS!.step)) : 0;
+      let wait = 0;
+      if (link && !this.hurry && manifest.clips[this.current!].loop) {
+        // Sin apuro: si en el próximo medio segundo pasa por una pose bastante más parecida, espera a esa.
+        for (let k = at + 1; k <= Math.min(link.f.length - 1, at + 4); k++) {
+          if (Number(link.d[k]) <= Number(link.d[at]) - 2) {
+            wait = ((k * LINKS!.step - frame) / manifest.clips[this.current!].fps) * 1000;
+            frame = k * LINKS!.step;
+            at = k;
+          }
+        }
+      }
+      const near = this.current ? LINKS?.near?.[this.current] : undefined;
+      const rep = near ? LINKS!.flows?.[`${this.current}>${name}`]?.to[near[Math.min(near.length - 1, frame)]] : undefined;
+      this.pending = { name, rate, since: now, from: from ?? rep ?? link?.f[at] ?? 0, diff: link ? Number(link.d[at]) : 4, sought: false, after: now + wait };
     }
     const p = this.pending;
-    // Primero termina el fundido en curso: si se pisan, el perro queda transparente.
-    if (this.fading && now < this.fading.until) return false;
+    // Un cambio a la vez: primero llega a la pose anterior.
+    if (this.fading && now - this.fading.since < this.fading.ms) return false;
     if (!p.sought && next.readyState >= 1) {
       p.sought = true;
       const t = p.from > 0 ? (p.from + 0.5) / clip.fps : 0;
-      if (Math.abs(next.currentTime - t) > 0.001) next.currentTime = t;
+      if (Math.abs(next.currentTime - t) > 0.001) {
+        this.fresh.delete(name);
+        next.requestVideoFrameCallback(() => this.fresh.add(name));
+        next.currentTime = t;
+      } else if (next.readyState >= 2) {
+        this.fresh.add(name);
+      }
     }
-    const ready = p.sought && next.readyState >= 2 && !next.seeking;
-    if (this.current && !ready && now - p.since < LOAD_WAIT_MS) return false;
+    // Listo de verdad: con el cuadro pedido ya pintado (algunos equipos avisan antes de tiempo).
+    const ready = p.sought && next.readyState >= 2 && !next.seeking && (this.fresh.has(name) || now - p.since > 250);
+    if (this.current && ((!ready && now - p.since < LOAD_WAIT_MS) || (now < p.after && !this.hurry))) return false;
     this.pending = null;
 
     this.dropFading();
     const prev = this.current;
+    this.rate = rate;
     next.playbackRate = rate;
-    next.style.visibility = 'visible';
-    next.style.zIndex = '1';
     if (prev && prev !== name) {
-      // El nuevo aparece encima y el anterior recién se va cuando el nuevo ya va por la
-      // mitad: así el perro nunca queda transparente.
-      const ms = FADE_MIN_MS + p.diff * FADE_PER_DIFF_MS;
-      const old = this.videos.get(prev)!;
-      old.style.zIndex = '0';
-      next.style.transition = 'none';
-      next.style.opacity = '0';
-      void next.offsetWidth;
-      next.style.transition = `opacity ${ms}ms linear`;
-      next.style.opacity = '1';
-      old.style.transition = `opacity ${Math.round(ms / 2)}ms linear ${Math.round(ms / 2)}ms`;
-      old.style.opacity = '0';
-      this.fading = { name: prev, flip: this.place.flip, until: now + ms + 20 };
-    } else {
-      next.style.transition = 'none';
-      next.style.opacity = '1';
+      // La malla se busca al ubicar el video nuevo: depende de para dónde mira cada uno.
+      this.fading = { name: prev, flip: this.place.flip, since: now, ms: FADE_MS, diff: p.diff, at: p.from, flow: undefined };
     }
     this.current = name;
     this.stepEnded = false;
@@ -512,13 +531,26 @@ export class DogVideo {
     return true;
   }
 
+  /** La malla para ir del cuadro que se ve de `from` al cuadro `at` de `to` (o null si no hay). */
+  private flowFor(from: ClipName, to: ClipName, at: number, mirror: boolean): Uint8Array | null {
+    if (!LINKS?.flows || !FLOWS) return null;
+    const mid = TURN_FRONT;
+    const a = from === 'girar' && this.frameOf('girar') <= mid + 4 ? 'girar@medio' : from;
+    const b = to === 'girar' && at > mid ? 'girar@medio' : to;
+    // El giro empieza siempre al revés; en los demás casos, "~" es la malla para el que sale espejado.
+    const entry = LINKS.flows[`${a}>${b}${mirror && b !== 'girar' ? '~' : ''}`];
+    if (!entry) return null;
+    const rep = a === 'girar@medio' ? 0 : LINKS.near[from][this.frameOf(from)];
+    if (rep >= entry.to.length) return null;
+    const [gw, gh] = LINKS.grid;
+    const size = gw * gh * 4;
+    const start = (entry.at + rep) * size;
+    return FLOWS.subarray(start, start + size);
+  }
+
   private dropFading(): void {
     if (!this.fading) return;
-    const v = this.videos.get(this.fading.name);
-    if (v && this.fading.name !== this.current) {
-      v.style.visibility = 'hidden';
-      v.pause();
-    }
+    if (this.fading.name !== this.current) this.videos.get(this.fading.name)?.pause();
     this.fading = null;
   }
 
@@ -550,6 +582,8 @@ export class DogVideo {
       }
       const over = this.stepEnded || (step.hold !== undefined && performance.now() - this.stepAt >= step.hold) || (step.to !== undefined && this.frameOf(step.clip) >= step.to);
       if (!over) return true;
+      // Si terminó a mitad de un video (el giro, justo de frente), ahí se queda hasta el siguiente.
+      if (!this.stepEnded) this.videos.get(step.clip)!.pause();
       this.shownPose = step.pose;
       if (step.facing) this.shownFacing = step.facing;
       this.queue.shift();
@@ -579,12 +613,8 @@ export class DogVideo {
         this.turnSince = 0;
         return [...this.pause(), { clip: 'girar', rate: playing ? FAST_TURN_RATE : TURN_RATE, from: 0, pose: 'stand', facing: view.facing }];
       }
-      if (pose === 'sit' && wantPose === 'sit') {
-        // Sentado: gira pasando por el frente.
-        this.turnSince = 0;
-        return [{ clip: 'frente', rate: 1, from: 0, to: 9, pose: 'sit', facing: view.facing }];
-      }
-      // Echado no se da vuelta: se para primero y después gira. De frente no se nota.
+      // Sentado o echado no se da vuelta (nadie gira sin pararse): se para y después gira.
+      // De frente no se nota.
       if (pose === 'front' || wantPose === 'front') this.shownFacing = view.facing;
     }
     this.turnSince = 0;
@@ -596,13 +626,21 @@ export class DogVideo {
       if (wantPose === 'stand' && pose === 'front' && this.current === 'frente') {
         return [{ clip: 'girar', rate: TURN_RATE, from: TURN_FRONT + 1, pose: 'stand' }];
       }
-      if (wantPose === 'lie') return [{ clip: 'echarse', rate: LIE_RATE, pose: 'lie' }];
+      const toSide: Step = { clip: 'girar', rate: TURN_RATE, from: TURN_FRONT + 1, pose: 'stand' };
+      if (wantPose === 'lie') return [...(pose === 'front' ? [toSide] : []), { clip: 'echarse', rate: LIE_RATE, pose: 'lie' }];
+      if (wantPose === 'sit' && pose === 'front') return [toSide, { clip: 'sentarse', rate, pose: 'sit' }];
       if (wantPose === 'sit' && pose === 'lie') {
         // Se incorpora solo hasta quedar sentado: el mismo punto por el que se echa desde sentado.
         const sat = LINKS?.enter['sentado>echarse']?.f[0] ?? 35;
         return [{ clip: 'pararse', rate, to: manifest.clips.pararse.frames - 1 - sat, pose: 'sit' }];
       }
-      if ((wantPose === 'sit' || wantPose === 'front') && pose === 'stand') return [{ clip: 'sentarse', rate, pose: 'sit' }];
+      if (wantPose === 'sit' && pose === 'stand') return [{ clip: 'sentarse', rate, pose: 'sit' }];
+      if (wantPose === 'front') {
+        // Para quedar de frente: medio giro hacia ti (parándose antes si hace falta).
+        const half: Step = { clip: 'girar', rate: TURN_RATE, from: 0, to: TURN_FRONT, mirror: true, pose: 'front' };
+        const up: Step[] = pose === 'lie' ? [{ clip: 'pararse', rate, pose: 'stand' }] : pose === 'sit' ? [{ clip: 'levantarse', rate, pose: 'stand' }] : this.pause();
+        return [...up, half];
+      }
     }
 
     // El bostezo está filmado de frente: gira hacia ti, bosteza y vuelve a su lado.
@@ -642,22 +680,35 @@ export class DogVideo {
     this.want = want;
     if (!this.shownFacing) this.shownFacing = view.facing;
     const dragging = view.state === 'drag' || view.state === 'fall';
-    if (this.fading && now >= this.fading.until) this.dropFading();
+    this.hurry = dragging || view.moving || RUN.includes(view.state) || NOSE_DOWN.includes(view.state) || view.state === 'eat' || view.state === 'spin';
+    if (this.fading && now - this.fading.since >= this.fading.ms) this.dropFading();
 
     if (dragging || (view.state === 'land' && view.landFront)) {
       // Levantado en alto: cuelga del pellejo, de frente. Recién agarrado (aún cerca del
       // suelo) o soltado de lado: el video de estar de pie, inclinado.
-      this.clearQueue();
+      // Al levantarlo de lado, gira hacia ti (rápido) y queda colgando de frente.
+      const side = this.shownPose !== 'front' && this.current !== 'colgando';
+      if (view.hanging && view.state === 'drag' && side && this.current !== 'girar') {
+        this.clearQueue();
+        this.queue = [{ clip: 'girar', rate: 4, from: 0, to: TURN_FRONT, mirror: true, pose: 'front' }];
+        this.load('colgando');
+      }
+      const lifting = view.hanging && view.state === 'drag' && this.queue[0]?.clip === 'girar' && this.runQueue();
+      if (!lifting) this.clearQueue();
       this.shownFacing = view.facing;
       // Colgando ya está de frente: al caer pasa directo a sentado de frente.
       const front = view.hanging || view.landFront;
-      this.shownPose = front ? 'front' : 'stand';
-      this.play(view.landFront ? 'frente' : front ? 'colgando' : 'quieto');
+      if (!lifting) {
+        this.shownPose = front ? 'front' : 'stand';
+        this.play(view.landFront ? 'frente' : front ? 'colgando' : 'quieto');
+      }
     } else {
       // Si está bostezando y de pronto hay que correr, no espera a terminar.
       if (this.queue.length > 1 && RUN.includes(view.state)) this.clearQueue();
       if (!this.runQueue()) {
         this.queue = this.plan(want, view, now);
+        // Se van cargando todos los que vienen: sin esperas entre un paso y otro.
+        for (const q of this.queue) this.load(q.clip);
         if (!this.queue.length || !this.runQueue()) {
           // La reverencia antes de jugar es el comienzo del estiramiento, más rápido.
           const bite = manifest.clips.atrapar.frames / manifest.clips.atrapar.fps;
@@ -674,24 +725,32 @@ export class DogVideo {
     // El giro está filmado terminando hacia la derecha: hacia la izquierda va espejado.
     const face = (step?.facing ?? (this.shownFacing || 1)) * (step?.mirror ? -1 : 1);
     const flip = face === -1 && !FRONT_CLIPS.has(name);
-    this.place = this.put(name, flip, view, x, y, scale);
+    this.place = this.where(name, flip, view, x, y, scale);
+    const f = this.fading;
+    if (f && f.flow === undefined) {
+      f.flow = this.flowFor(f.name, name, f.at, f.flip !== flip);
+      if (f.flow) f.ms = MORPH_MIN_MS + f.diff * MORPH_PER_DIFF_MS;
+    }
     // Sostiene la mirada mientras el mouse siga encima.
     const gaze = LOOKS[name];
-    if (gaze) {
+    // Mientras llega a la primera pose, el video nuevo casi espera: si se adelanta, no calza.
+    const arriving = this.fading !== null && !MOVING_CLIPS.has(name);
+    if (arriving) this.videos.get(name)!.playbackRate = this.rate * 0.3;
+    else if (!gaze) this.videos.get(name)!.playbackRate = this.rate;
+    if (gaze && !arriving) {
       const f = this.frameOf(name);
       this.videos.get(name)!.playbackRate = view.hovering && f >= gaze[0] && f <= gaze[1] ? HOLD_RATE : 1.1;
     }
-    if (this.fading) this.put(this.fading.name, this.fading.flip, view, x, y, scale);
   }
 
-  private put(name: ClipName, flip: boolean, view: VideoView, x: number, y: number, scale: number): typeof this.place {
+  private where(name: ClipName, flip: boolean, view: VideoView, x: number, y: number, scale: number): typeof this.place {
     const clip: Clip = manifest.clips[name];
     const k = ((DOG_LENGTH_UNITS * scale) / manifest.dogLengthPx) * clip.zoom;
     let left = flip ? x + clip.anchorX * k : x - clip.anchorX * k;
     let top = y - clip.anchorY * k * view.squash;
     const px = x + view.pivotX, py = y + view.pivotY;
     let tilt = view.tilt;
-    if (name === 'colgando' && view.state === 'drag') {
+    if (view.state === 'drag' && view.hanging && (name === 'colgando' || name === 'girar')) {
       // Cuelga de tu cursor por el pellejo (lo alto de la cabeza), con un leve vaivén.
       // Desde donde lo agarraste pasa a quedar bajo tu mano en un instante, sin saltar; y si
       // está cerca del suelo, las patas quedan apoyadas (no se hunde).
@@ -700,14 +759,81 @@ export class DogVideo {
       this.hang = Math.min(1, this.hang + Math.min(50, now - this.hangAt) / 170);
       this.hangAt = now;
       const t = this.hang * this.hang * (3 - 2 * this.hang);
-      const hand = this.handPoint();
-      left += (px - hand.x * k - left) * t;
+      const head = name === 'girar' ? MASKS?.girar.head[this.frameOf('girar')] : null;
+      const hand = head ? { x: head[0], y: head[1] + 6 } : this.handPoint();
+      left += (px + (flip ? hand.x : -hand.x) * k - left) * t;
       top += (Math.min(py - hand.y * k, y + view.floor - clip.anchorY * k) - top) * t;
       tilt = view.sway * t;
     }
-    this.videos.get(name)!.style.transform =
-      `translate(${px}px, ${py}px) rotate(${tilt}rad) translate(${-px}px, ${-py}px) ` +
-      `translate(${left}px, ${top}px) scale(${flip ? -k : k}, ${k * view.squash})`;
     return { left, top, k, flip, squash: view.squash, tilt, px, py };
+  }
+
+  private side(name: ClipName): MorphSide {
+    const c: Clip = manifest.clips[name];
+    return { video: this.videos.get(name)!, x: -c.anchorX * c.zoom, y: -c.anchorY * c.zoom, w: c.width * c.zoom, h: c.height * c.zoom };
+  }
+
+  /** ¿Hay un cuadro listo para dibujar? Si no, se deja en pantalla el anterior. */
+  get drawable(): boolean {
+    return !!this.current && this.videos.get(this.current)!.readyState >= 2;
+  }
+
+  /**
+   * Dibuja al perro. `ctx` tiene el origen en su punto de apoyo (`ox`, `oy` en la ventana).
+   * Todo sale de un solo lienzo: nunca hay un instante sin perro ni dos a medias.
+   */
+  draw(ctx: CanvasRenderingContext2D, ox: number, oy: number): void {
+    const name = this.current;
+    if (!name) return;
+    const p = this.place;
+    const clip: Clip = manifest.clips[name];
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    if (this.filter) ctx.filter = this.filter;
+    ctx.translate(p.px - ox, p.py - oy);
+    ctx.rotate(p.tilt);
+    ctx.translate(p.left - p.px, p.top - p.py);
+    ctx.scale(p.flip ? -p.k : p.k, p.k * p.squash);
+    const f = this.fading;
+    const now = performance.now();
+    if (f && this.videos.get(f.name)!.readyState >= 2) {
+      const raw = Math.min(1, (now - f.since) / f.ms);
+      const t = raw * raw * (3 - 2 * raw);
+      const from = this.side(f.name), to = this.side(name);
+      const mirror = f.flip !== p.flip;
+      // El lienzo común está a tamaño normal: el del clip ya incluye su corrección (zoom).
+      ctx.scale(1 / clip.zoom, 1 / clip.zoom);
+      ctx.translate(clip.anchorX * clip.zoom, clip.anchorY * clip.zoom);
+      const morpher = f.flow && LINKS ? Morpher.get() : null;
+      if (morpher && morpher.draw(from, to, f.flow!, LINKS!.grid[0], LINKS!.grid[1], LINKS!.unit, t, mirror)) {
+        ctx.drawImage(morpher.canvas, STAGE.x, STAGE.y);
+      } else {
+        this.blend(ctx, from, to, t, mirror);
+      }
+    } else {
+      ctx.drawImage(this.videos.get(name)!, 0, 0, clip.width, clip.height);
+    }
+    ctx.restore();
+  }
+
+  private static mixer: HTMLCanvasElement | null = null;
+
+  /** Fundido exacto: donde está en las dos imágenes, el perro queda siempre opaco. */
+  private blend(ctx: CanvasRenderingContext2D, from: MorphSide, to: MorphSide, t: number, mirror: boolean): void {
+    const c = (DogVideo.mixer ??= Object.assign(document.createElement('canvas'), { width: STAGE.w, height: STAGE.h }));
+    const m = c.getContext('2d')!;
+    m.setTransform(1, 0, 0, 1, 0, 0);
+    m.clearRect(0, 0, STAGE.w, STAGE.h);
+    m.translate(-STAGE.x, -STAGE.y);
+    m.globalCompositeOperation = 'lighter';
+    m.globalAlpha = t;
+    m.drawImage(to.video, to.x, to.y, to.w, to.h);
+    m.globalAlpha = 1 - t;
+    if (mirror) m.scale(-1, 1);
+    m.drawImage(from.video, from.x, from.y, from.w, from.h);
+    m.globalAlpha = 1;
+    m.globalCompositeOperation = 'source-over';
+    ctx.drawImage(c, STAGE.x, STAGE.y);
   }
 }

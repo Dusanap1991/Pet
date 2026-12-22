@@ -20,6 +20,7 @@ test('trucos: se desbloquean al subir de nivel y se celebra', () => {
   assert.equal(known(0), 6);
   assert.equal(known(30), COMMANDS.length);
   assert.match(commandMenu(0).find((c) => c.cmd === 'bow')!.label, /🔒 Reverencia \(nivel Obediente\)/);
+  assert.match(commandMenu(0, 'cuy').find((c) => c.cmd === 'bark')!.label, /chilla/);
   assert.equal(levelUp(3, 4), null);
   assert.match(levelUp(7, 8)!, /Aprendiendo[\s\S]*Sacúdete/);
   assert.equal(levelUp(30, 31), null);

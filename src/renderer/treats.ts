@@ -1,3 +1,4 @@
+import type { Species } from '../shared/types';
 import type { TreatTarget } from './dog/dog';
 
 /** Premios y comida: con sombra, volumen y luz, para que calcen con el perro realista. */
@@ -50,6 +51,41 @@ const SVG: Record<TreatKind, { svg: string; w: number; h: number }> = {
   },
 };
 
+/** Lo que come un cuy: zanahoria, lechuga y pimentón (su favorito, y lleno de vitamina C). */
+const CUY_SVG: Record<TreatKind, { svg: string; w: number; h: number }> = {
+  cookie: {
+    w: 38,
+    h: 14,
+    svg: `<svg viewBox="0 0 38 14" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs><linearGradient id="zn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFB45E"/><stop offset=".55" stop-color="#EE7F1E"/><stop offset="1" stop-color="#B4520C"/></linearGradient></defs>
+  <g stroke="#4E9A3A" stroke-width="1.7" stroke-linecap="round" fill="none"><path d="M9 7 C5 5 3 2.5 1 2"/><path d="M9 7 C5 7 3 7 .8 7"/><path d="M9 7.4 C5 9 3.5 11.5 1.4 12"/></g>
+  <path d="M8 7 C8 3.4 11 2.4 15 2.8 C24 3.6 33 5.6 37 8 C32 10.6 23 12.6 15 12.4 C11 12.2 8 10.8 8 7 Z" fill="url(#zn)"/>
+  <g stroke="#B4520C" stroke-width=".7" stroke-linecap="round" opacity=".7"><path d="M14 4 l1.4 2.4"/><path d="M20 10.8 l1-2"/><path d="M25 5 l.8 1.6"/></g>
+  <path d="M12 4.6 C18 4 25 5 30 6.4" stroke="#fff" stroke-width="1" stroke-linecap="round" fill="none" opacity=".45"/>
+</svg>`,
+  },
+  bone: {
+    w: 40,
+    h: 20,
+    svg: `<svg viewBox="0 0 40 20" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs><linearGradient id="lc" x1="0" y1="0" x2="1" y2=".4"><stop offset="0" stop-color="#EAF6C8"/><stop offset=".4" stop-color="#A6D65C"/><stop offset="1" stop-color="#5FA62E"/></linearGradient></defs>
+  <path d="M2 14 C6 12 8 6 13 5 C15 1.6 20 3.6 22 2.2 C26 .4 28 4 31 3.6 C35 3.4 34.6 7.6 38 9 C39.6 12 36 14 34.6 16 C31 19 27 17 23 18.4 C17 19.6 13 17.4 9 17.4 C6 17.6 3 16.6 2 14 Z" fill="url(#lc)"/>
+  <path d="M3 14.4 C12 13.4 22 11.4 33 9.6 M14 12.8 L18 7 M20 11.8 L25 6.4 M16 12.8 L21 16 M24 11.2 L29 14.6" stroke="#F3FADF" stroke-width="1" stroke-linecap="round" fill="none" opacity=".85"/>
+</svg>`,
+  },
+  sausage: {
+    w: 30,
+    h: 22,
+    svg: `<svg viewBox="0 0 30 22" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs><radialGradient id="pm" cx="38%" cy="32%" r="75%"><stop offset="0" stop-color="#B7E27C"/><stop offset=".5" stop-color="#58A92B"/><stop offset="1" stop-color="#2B6614"/></radialGradient></defs>
+  <path d="M15 4.6 C13.6 3.4 14.4 1.6 12.6 .8" stroke="#3B6E1E" stroke-width="2.4" stroke-linecap="round" fill="none"/>
+  <path d="M15 5 C18 2.8 25 3.4 27.4 8 C29.6 13 26.4 20.4 21 21 C18.4 21.4 17 20 15 20 C13 20 11.6 21.4 9 21 C3.6 20.4 .4 13 2.6 8 C5 3.4 12 2.8 15 5 Z" fill="url(#pm)"/>
+  <path d="M15 5.4 C13.4 9 13.6 15 15 19.6" stroke="#2B6614" stroke-width=".9" fill="none" opacity=".6"/>
+  <path d="M7 7.4 C5.6 9.6 5.4 12 6 14" stroke="#fff" stroke-width="1.8" stroke-linecap="round" fill="none" opacity=".55"/>
+</svg>`,
+  },
+};
+
 const BOWL_SVG = `<svg viewBox="0 0 90 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <defs>
     <linearGradient id="bw" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7C8794"/><stop offset=".3" stop-color="#E9EEF3"/><stop offset=".55" stop-color="#B7C1CC"/><stop offset="1" stop-color="#5F6A76"/></linearGradient>
@@ -69,7 +105,10 @@ const BOWL_SVG = `<svg viewBox="0 0 90 40" xmlns="http://www.w3.org/2000/svg" ar
 </svg>`;
 
 /** Cuánto llena cada cosa (lo usa el ánimo del perro). */
-export const FOOD_NAME: Record<TreatKind, string> = { cookie: 'galleta', bone: 'hueso', sausage: 'salchicha' };
+export const FOOD_NAME: Record<Species, Record<TreatKind, string>> = {
+  dog: { cookie: 'galleta', bone: 'hueso', sausage: 'salchicha' },
+  cuy: { cookie: 'zanahoria', bone: 'lechuga', sausage: 'pimentón' },
+};
 
 abstract class Item implements TreatTarget {
   y = 0;
@@ -107,10 +146,11 @@ class Treat extends Item {
   rain = false;
   landedAt = 0;
 
-  constructor(x: number, readonly kind: TreatKind, scale: number, parent: HTMLElement) {
-    super(x, parent, 'treat', SVG[kind].svg);
-    this.w = SVG[kind].w * scale * 0.95;
-    this.h = SVG[kind].h * scale * 0.95;
+  constructor(x: number, readonly kind: TreatKind, scale: number, parent: HTMLElement, species: Species) {
+    const art = (species === 'cuy' ? CUY_SVG : SVG)[kind];
+    super(x, parent, 'treat', art.svg);
+    this.w = art.w * scale * 0.95;
+    this.h = art.h * scale * 0.95;
     this.el.style.width = `${this.w}px`;
     this.y = -60;
   }
@@ -136,8 +176,8 @@ class Bowl extends Item {
   private fadeAt = 0;
   readonly kind = 'meal';
 
-  constructor(x: number, scale: number, parent: HTMLElement) {
-    super(x, parent, 'treat bowl', BOWL_SVG);
+  constructor(x: number, scale: number, parent: HTMLElement, species: Species) {
+    super(x, parent, 'treat bowl', species === 'cuy' ? BOWL_SVG.replace('#B8763C', '#A9D964').replace('#6E3E18', '#4C8A28').replaceAll('#8A4F22', '#7FBF45').replaceAll('#5A3214', '#3F7322') : BOWL_SVG);
     this.w = 74 * scale;
     this.h = this.w * (40 / 90);
     this.el.style.width = `${this.w}px`;
@@ -174,6 +214,8 @@ const RAIN_STAY_MS = 9000;
 /** Premios que caen, el plato de comida y los premios escondidos. */
 export class Treats {
   private list: Item[] = [];
+  /** De quién es la comida que cae. */
+  species: Species = 'dog';
 
   constructor(private parent: HTMLElement) {}
 
@@ -183,7 +225,7 @@ export class Treats {
 
   /** Un premio que cae (desde arriba, donde está `x`). */
   spawn(x: number, scale: number, kind: TreatKind = 'bone', rain = false): void {
-    const t = new Treat(x, kind, scale, this.parent);
+    const t = new Treat(x, kind, scale, this.parent, this.species);
     if (rain) {
       t.rain = true;
       t.eatTime = 1.05;
@@ -199,12 +241,12 @@ export class Treats {
   serve(x: number, scale: number): void {
     const old = this.list.find((t) => t instanceof Bowl) as Bowl | undefined;
     if (old) this.remove(old);
-    this.list.push(new Bowl(x, scale, this.parent));
+    this.list.push(new Bowl(x, scale, this.parent, this.species));
   }
 
   /** Esconde un premio en `x`: no se ve hasta que el perro lo encuentra olfateando. */
   hide(x: number, scale: number, kind: TreatKind): void {
-    const t = new Treat(x, kind, scale, this.parent);
+    const t = new Treat(x, kind, scale, this.parent, this.species);
     t.hidden = true;
     t.landed = true;
     t.el.style.visibility = 'hidden';
