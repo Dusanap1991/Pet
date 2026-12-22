@@ -7,9 +7,10 @@ on:
 permissions:
   contents: read
 
+# Un push nuevo reemplaza las pruebas del anterior, pero nunca corta una publicación en curso.
 concurrency:
-  group: build-${{ github.ref }}
-  cancel-in-progress: true
+  group: build-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   test:
@@ -26,12 +27,57 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  # Los instaladores solo se generan a pedido (botón "Run workflow") o al
-  # publicar un tag vX.Y.Z, porque los runners de macOS consumen más minutos.
-  package:
-    name: Instalador (${{ matrix.name }})
+  # Publica la actualización apenas pasan las pruebas: las apps instaladas la bajan
+  # solas (ver src/main/updater.ts) sin esperar a los instaladores, que dependen de
+  # que haya un equipo Mac libre. Mientras tanto la release lleva los instaladores
+  # anteriores, para que los enlaces de descarga siempre funcionen.
+  release:
+    name: Publicar actualización
     needs: test
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: build-${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # La versión sube sola en cada publicación: 0.1.<número de compilación>.
+      - run: npm version "0.1.${{ github.run_number }}" --no-git-tag-version --allow-same-version
+      - name: Paquete de actualización
+        env:
+          PET_BUILD: ${{ github.run_number }}
+        run: npm run build && node scripts/make-update.mjs out
+      - name: Instaladores de la publicación anterior
+        run: gh release download --pattern '*.exe' --pattern '*.dmg' --dir out || echo "No hay anteriores"
+      - name: Crear release
+        run: >
+          gh release create "$TAG" out/*
+          --target "${{ github.sha }}"
+          --title "Pet 0.1.${{ github.run_number }}"
+          --notes "Instaladores sin firmar. Mac con procesador M: archivo arm64.dmg. Windows: archivo .exe. Si ya tienes Pet instalado no hace falta bajar nada: se actualiza solo."
+          --latest
+      # Deja solo las 3 publicaciones más recientes. Las apps instaladas solo miran la última.
+      - name: Borrar publicaciones antiguas
+        run: |
+          gh release list --limit 100 --json tagName,createdAt \
+            --jq 'sort_by(.createdAt) | reverse | .[3:] | .[].tagName' |
+          while read -r tag; do
+            gh release delete "$tag" --yes --cleanup-tag
+          done
+
+  # Los instaladores solo se generan a pedido (botón "Run workflow") o al publicar un
+  # tag vX.Y.Z. Cada uno reemplaza al anterior en la release cuando está listo.
+  package:
+    name: Instalador (${{ matrix.name }})
+    needs: release
     strategy:
       fail-fast: false
       matrix:
@@ -43,31 +89,6 @@ jobs:
             name: macOS
             files: release/*.dmg
     runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      # La versión sube sola en cada publicación: 0.1.<número de compilación>.
-      - run: npm version "0.1.${{ github.run_number }}" --no-git-tag-version --allow-same-version
-      - run: npm run dist
-        env:
-          PET_BUILD: ${{ github.run_number }}
-      - uses: actions/upload-artifact@v7
-        with:
-          name: Pet-${{ matrix.name }}
-          path: ${{ matrix.files }}
-          if-no-files-found: error
-          retention-days: 14
-
-  # Publica los instaladores y el paquete de actualización. La app instalada
-  # consulta la última release y se actualiza sola (ver src/main/updater.ts).
-  release:
-    name: Publicar
-    needs: package
-    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
@@ -78,32 +99,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm version "0.1.${{ github.run_number }}" --no-git-tag-version --allow-same-version
-      - name: Paquete de actualización
+      - run: npm run dist
         env:
           PET_BUILD: ${{ github.run_number }}
-        run: npm run build && node scripts/make-update.mjs installers
-      - uses: actions/download-artifact@v7
-        with:
-          path: installers
-          merge-multiple: true
-      - name: Crear release
+      - name: Agregar a la release
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: build-${{ github.run_number }}
-        run: >
-          gh release create "$TAG" installers/*
-          --repo "${{ github.repository }}"
-          --target "${{ github.sha }}"
-          --title "Pet 0.1.${{ github.run_number }}"
-          --notes "Instaladores sin firmar. Mac con procesador M: archivo arm64.dmg. Windows: archivo .exe. Si ya tienes Pet instalado no hace falta bajar nada: se actualiza solo."
-          --latest
-      # Deja solo las 3 publicaciones más recientes. Las apps instaladas solo miran la última.
-      - name: Borrar publicaciones antiguas
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release list --repo "${{ github.repository }}" --limit 100 --json tagName,createdAt \
-            --jq 'sort_by(.createdAt) | reverse | .[3:] | .[].tagName' |
-          while read -r tag; do
-            gh release delete "$tag" --repo "${{ github.repository }}" --yes --cleanup-tag
-          done
+        run: gh release upload "build-${{ github.run_number }}" ${{ matrix.files }} --clobber --repo "${{ github.repository }}"
