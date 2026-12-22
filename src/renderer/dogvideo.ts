@@ -6,54 +6,89 @@
  *
  * Los videos salen de scripts/clips/process.py (ver media/clips/LEEME.md).
  */
-import manifest from '../../assets/dog/manifest.json';
+import dogManifest from '../../assets/dog/manifest.json';
+import cuyManifest from '../../assets/cuy/manifest.json';
+import type { Species } from '../shared/types';
 import type { DogState } from './dog/dog';
-
-type ClipName = keyof typeof manifest.clips;
-type Clip = (typeof manifest.clips)[ClipName];
-
 import type { Mask, MaskTable, Transitions } from './masks';
 import { Morpher, STAGE, type MorphSide } from './morph';
 
-/**
- * Las siluetas pesan más de 1 MB y solo cambian cuando cambian los videos, así
- * que viven en su propio archivo y se cargan aparte (sin frenar el arranque).
- * Mientras llegan, el perro se toca por su rectángulo.
- */
-let MASKS: MaskTable | null = null;
-/** Por qué cuadro entrar a cada video para que la pose calce (scripts/clips/transitions.py). */
-let LINKS: Transitions | null = null;
-let masksLoading: Promise<void> | null = null;
-function loadMasks(): void {
-  masksLoading ??= import('./masks').then((m) => {
-    MASKS = m.MASKS;
-    LINKS = m.TRANSITIONS;
-  });
-}
-/** Mallas para llevar al perro de una pose a otra (scripts/clips/flows.py). */
-let FLOWS: Uint8Array | null = null;
-let flowsLoading: Promise<void> | null = null;
-function loadFlows(base: string): void {
-  flowsLoading ??= (async () => {
-    const res = await fetch(`${base}flows.bin`);
-    if (!res.ok || !res.body) throw new Error(`flows.bin: ${res.status}`);
-    FLOWS = new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-  })().catch((err) => console.warn('Sin mallas de movimiento, se usa un fundido:', err));
+type ClipName = keyof typeof dogManifest.clips;
+interface Clip {
+  file: string;
+  width: number;
+  height: number;
+  frames: number;
+  fps: number;
+  loop: boolean;
+  anchorX: number;
+  anchorY: number;
+  groundSpeed: number | null;
+  zoom: number;
 }
 
-const decoded = new Map<string, Uint8Array>();
-function bits(m: Mask, name: ClipName, frame: number): Uint8Array {
-  const key = `${name}:${frame}`;
-  let out = decoded.get(key);
-  if (!out) {
-    const raw = atob(m.frames[frame]);
-    out = new Uint8Array(raw.length);
-    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
-    if (decoded.size > 4000) decoded.clear();
-    decoded.set(key, out);
+/**
+ * Los videos de una mascota y todo lo que se sabe de ellos. Las siluetas pesan
+ * más de 1 MB: viven en su propio archivo y se cargan aparte, y solo las de la
+ * mascota que se usa. Mientras llegan, se toca por su rectángulo.
+ */
+class Pack {
+  masks: MaskTable | null = null;
+  /** Por qué cuadro entrar a cada video para que la pose calce (scripts/clips/transitions.py). */
+  links: Transitions | null = null;
+  /** Mallas para llevar a la mascota de una pose a otra (scripts/clips/flows.py). */
+  flows: Uint8Array | null = null;
+  private loading = false;
+  private readonly decoded = new Map<string, Uint8Array>();
+
+  constructor(
+    readonly base: string,
+    readonly clips: Record<ClipName, Clip>,
+    /** Largo de la mascota (cola a nariz) en px del video. */
+    readonly lengthPx: number,
+    private readonly tables: () => Promise<{ MASKS: MaskTable; TRANSITIONS: Transitions }>,
+  ) {}
+
+  /** Cuadro de "girar" en que está justo de frente. */
+  get turnFront(): number {
+    return Math.floor(this.clips.girar.frames / 2);
   }
-  return out;
+
+  load(): void {
+    if (this.loading) return;
+    this.loading = true;
+    void this.tables().then((m) => {
+      this.masks = m.MASKS;
+      this.links = m.TRANSITIONS;
+    });
+    void this.loadFlows().catch((err) => console.warn('Sin mallas de movimiento, se usa un fundido:', err));
+  }
+
+  private async loadFlows(): Promise<void> {
+    const res = await fetch(`${this.base}flows.bin`);
+    if (!res.ok || !res.body) throw new Error(`flows.bin: ${res.status}`);
+    this.flows = new Uint8Array(await new Response(res.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  }
+
+  /** La silueta de un cuadro, desempaquetada. */
+  bits(m: Mask, name: ClipName, frame: number): Uint8Array {
+    const key = `${name}:${frame}`;
+    let out = this.decoded.get(key);
+    if (!out) {
+      const raw = atob(m.frames[frame]);
+      out = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+      if (this.decoded.size > 4000) this.decoded.clear();
+      this.decoded.set(key, out);
+    }
+    return out;
+  }
 }
+
+const PACKS: Record<Species, Pack> = {
+  dog: new Pack('../assets/dog/', dogManifest.clips, dogManifest.dogLengthPx, () => import('./masks')),
+  cuy: new Pack('../assets/cuy/', cuyManifest.clips, cuyManifest.dogLengthPx, () => import('./masks-cuy')),
+};
 
 /** Largo del perro (cola a nariz) en unidades del dibujo: así mide lo mismo que en los otros estilos. */
 const DOG_LENGTH_UNITS = 175;
@@ -64,8 +99,6 @@ const LIE_RATE = 1.45;
 /** Media vuelta: tranquilo o en pleno juego. */
 const TURN_RATE = 1.9;
 const FAST_TURN_RATE = 3;
-/** Cuadro de "girar" en que está justo de frente. */
-const TURN_FRONT = Math.floor(manifest.clips.girar.frames / 2);
 
 export interface VideoView {
   state: DogState;
@@ -192,11 +225,13 @@ export class DogVideo {
   private rate = 1;
   private lastSweep = 0;
 
-  constructor(private readonly base: string) {
-    loadMasks();
-    loadFlows(base);
-    for (const name of Object.keys(manifest.clips) as ClipName[]) {
-      const clip = manifest.clips[name];
+  private readonly pack: Pack;
+
+  constructor(species: Species) {
+    this.pack = PACKS[species];
+    this.pack.load();
+    for (const name of Object.keys(this.pack.clips) as ClipName[]) {
+      const clip = this.pack.clips[name];
       const v = document.createElement('video');
       v.muted = true;
       v.playsInline = true;
@@ -210,9 +245,9 @@ export class DogVideo {
 
   private load(name: ClipName): void {
     if (this.loaded.has(name)) return;
-    const clip = manifest.clips[name];
+    const clip = this.pack.clips[name];
     const v = this.videos.get(name)!;
-    v.src = `${this.base}${clip.file}`;
+    v.src = `${this.pack.base}${clip.file}`;
     this.loaded.add(name);
   }
 
@@ -272,9 +307,9 @@ export class DogVideo {
 
   private frameOf(name: ClipName): number {
     const v = this.videos.get(name)!;
-    const clip = manifest.clips[name];
-    const n = MASKS?.[name].frames.length ?? clip.frames;
-    return Math.min(n - 1, Math.max(0, Math.floor(v.currentTime * manifest.clips[name].fps))) % n;
+    const clip = this.pack.clips[name];
+    const n = this.pack.masks?.[name].frames.length ?? clip.frames;
+    return Math.min(n - 1, Math.max(0, Math.floor(v.currentTime * this.pack.clips[name].fps))) % n;
   }
 
   /** Del video (px del recorte) a la pantalla. */
@@ -296,12 +331,12 @@ export class DogVideo {
     const y = p.py + (sx - p.px) * s + (sy - p.py) * c;
     const u = p.flip ? (p.left - x) / p.k : (x - p.left) / p.k;
     const w = (y - p.top) / (p.k * p.squash);
-    const m = MASKS?.[name];
+    const m = this.pack.masks?.[name];
     if (!m) {
-      const clip = manifest.clips[name];
+      const clip = this.pack.clips[name];
       return u >= -pad && u <= clip.width + pad && w >= -pad && w <= clip.height + pad;
     }
-    const data = bits(m, name, this.frameOf(name));
+    const data = this.pack.bits(m, name, this.frameOf(name));
     const r = Math.max(0, Math.ceil(pad / (p.k * m.cell)));
     const cx = Math.floor(u / m.cell), cy = Math.floor(w / m.cell);
     for (let dy = -r; dy <= r; dy++) {
@@ -318,19 +353,19 @@ export class DogVideo {
   /** Lo alto de la cabeza y la punta de la nariz, en pantalla (para globos, corazones y la boca). */
   landmarks(): { head: { x: number; y: number }; nose: { x: number; y: number } } | null {
     const name = this.current;
-    const m = name && MASKS?.[name];
+    const m = name && this.pack.masks?.[name];
     if (!name || !m) return null;
     const f = this.frameOf(name);
-    const [hx, hy] = LINKS?.crown?.[name]?.[f] ?? m.head[f];
-    const [nx, ny] = LINKS?.mouth[name]?.[f] ?? m.nose[f];
+    const [hx, hy] = this.pack.links?.crown?.[name]?.[f] ?? m.head[f];
+    const [nx, ny] = this.pack.links?.mouth[name]?.[f] ?? m.nose[f];
     return { head: this.toScreen(hx, hy), nose: this.toScreen(nx, ny) };
   }
 
   /** Patas apoyadas en pantalla, en el cuadro actual (para pruebas). */
   feetOnScreen(): number[] {
     const name = this.current;
-    const f = name ? MASKS?.[name].feet?.[this.frameOf(name)] : null;
-    return f ? f.map(([x]) => this.toScreen(x, manifest.clips[name!].anchorY).x) : [];
+    const f = name ? this.pack.masks?.[name].feet?.[this.frameOf(name)] : null;
+    return f ? f.map(([x]) => this.toScreen(x, this.pack.clips[name!].anchorY).x) : [];
   }
 
   currentFrame(): string {
@@ -341,8 +376,8 @@ export class DogVideo {
   shadow(): { groundY: number; x0: number; x1: number; feet: { x: number; w: number }[] } | null {
     const name = this.current;
     if (!name) return null;
-    const m = MASKS?.[name];
-    const clip = manifest.clips[name];
+    const m = this.pack.masks?.[name];
+    const clip = this.pack.clips[name];
     const f = this.frameOf(name);
     const ground = this.toScreen(clip.anchorX, clip.anchorY);
     const span = m?.span?.[f] ?? [0, clip.width];
@@ -376,8 +411,8 @@ export class DogVideo {
     }
     this.waitingSince = 0;
     if (v.ended) return 0;
-    const px = MASKS?.[name].ground?.[this.frameOf(name)] ?? manifest.clips[name].groundSpeed;
-    return px === null ? null : ((px * v.playbackRate * DOG_LENGTH_UNITS) / manifest.dogLengthPx) * manifest.clips[name].zoom;
+    const px = this.pack.masks?.[name].ground?.[this.frameOf(name)] ?? this.pack.clips[name].groundSpeed;
+    return px === null ? null : ((px * v.playbackRate * DOG_LENGTH_UNITS) / this.pack.lengthPx) * this.pack.clips[name].zoom;
   }
 
   /** ¿Está frenando al caminar? 'done' = ya se detuvo. */
@@ -393,16 +428,16 @@ export class DogVideo {
 
   /** Cuánto avanza todavía si empieza a frenar desde el cuadro `from` (unidades del dibujo). */
   private stopDistance(from: number): number {
-    const g = MASKS?.frenar.ground ?? [];
+    const g = this.pack.masks?.frenar.ground ?? [];
     let px = 0;
     for (let i = from; i < g.length; i++) px += g[i];
-    return ((px / manifest.clips.frenar.fps) * DOG_LENGTH_UNITS) / manifest.dogLengthPx;
+    return ((px / this.pack.clips.frenar.fps) * DOG_LENGTH_UNITS) / this.pack.lengthPx;
   }
 
   /** Dónde lo sostiene la mano en el video de colgar: lo alto de la cabeza (promedio de los cuadros). */
   private handPoint(): { x: number; y: number } {
-    const m = MASKS?.colgando;
-    if (!m || !m.head.length) return { x: manifest.clips.colgando.anchorX, y: 6 };
+    const m = this.pack.masks?.colgando;
+    if (!m || !m.head.length) return { x: this.pack.clips.colgando.anchorX, y: 6 };
     let sx = 0, sy = 0;
     for (const [hx, hy] of m.head) {
       sx += hx;
@@ -413,15 +448,15 @@ export class DogVideo {
 
   /** Distancia de la mano a las patas cuando cuelga, en unidades del dibujo (para que al soltarlo caiga desde ahí). */
   hangHeight(): number {
-    const c = manifest.clips.colgando;
-    return (((c.anchorY - this.handPoint().y) * DOG_LENGTH_UNITS) / manifest.dogLengthPx) * c.zoom;
+    const c = this.pack.clips.colgando;
+    return (((c.anchorY - this.handPoint().y) * DOG_LENGTH_UNITS) / this.pack.lengthPx) * c.zoom;
   }
 
   /** Velocidad del suelo en los videos con cinta, en unidades del dibujo por segundo (o null si no se midió). */
-  static groundSpeeds(): { walk: number | null; run: number | null; sniff: number | null } {
-    const toUnits = (px: number | null | undefined): number | null => (px ? (px * DOG_LENGTH_UNITS) / manifest.dogLengthPx : null);
-    const c = manifest.clips as Record<string, { groundSpeed?: number | null }>;
-    return { walk: toUnits(c.caminar?.groundSpeed), run: toUnits(c.correr?.groundSpeed), sniff: toUnits(c.olfatear?.groundSpeed) };
+  groundSpeeds(): { walk: number | null; run: number | null; sniff: number | null } {
+    const toUnits = (px: number | null | undefined): number | null => (px ? (px * DOG_LENGTH_UNITS) / this.pack.lengthPx : null);
+    const c = this.pack.clips;
+    return { walk: toUnits(c.caminar.groundSpeed), run: toUnits(c.correr.groundSpeed), sniff: toUnits(c.olfatear.groundSpeed) };
   }
 
   private target(view: VideoView): ClipName {
@@ -476,26 +511,26 @@ export class DogVideo {
       return true;
     }
     const next = this.videos.get(name)!;
-    const clip = manifest.clips[name];
+    const clip = this.pack.clips[name];
     const now = performance.now();
     if (this.pending?.name !== name) {
       this.load(name);
-      const link = this.current ? LINKS?.enter[`${this.current}>${name}`] : undefined;
+      const link = this.current ? this.pack.links?.enter[`${this.current}>${name}`] : undefined;
       let frame = this.current ? this.frameOf(this.current) + 2 : 0;
-      let at = link ? Math.min(link.f.length - 1, Math.floor(frame / LINKS!.step)) : 0;
+      let at = link ? Math.min(link.f.length - 1, Math.floor(frame / this.pack.links!.step)) : 0;
       let wait = 0;
-      if (link && !this.hurry && manifest.clips[this.current!].loop) {
+      if (link && !this.hurry && this.pack.clips[this.current!].loop) {
         // Sin apuro: si en el próximo medio segundo pasa por una pose bastante más parecida, espera a esa.
         for (let k = at + 1; k <= Math.min(link.f.length - 1, at + 4); k++) {
           if (Number(link.d[k]) <= Number(link.d[at]) - 2) {
-            wait = ((k * LINKS!.step - frame) / manifest.clips[this.current!].fps) * 1000;
-            frame = k * LINKS!.step;
+            wait = ((k * this.pack.links!.step - frame) / this.pack.clips[this.current!].fps) * 1000;
+            frame = k * this.pack.links!.step;
             at = k;
           }
         }
       }
-      const near = this.current ? LINKS?.near?.[this.current] : undefined;
-      const rep = near ? LINKS!.flows?.[`${this.current}>${name}`]?.to[near[Math.min(near.length - 1, frame)]] : undefined;
+      const near = this.current ? this.pack.links?.near?.[this.current] : undefined;
+      const rep = near ? this.pack.links!.flows?.[`${this.current}>${name}`]?.to[near[Math.min(near.length - 1, frame)]] : undefined;
       this.pending = { name, rate, since: now, from: from ?? rep ?? link?.f[at] ?? 0, diff: link ? Number(link.d[at]) : 4, sought: false, after: now + wait };
     }
     const p = this.pending;
@@ -533,19 +568,19 @@ export class DogVideo {
 
   /** La malla para ir del cuadro que se ve de `from` al cuadro `at` de `to` (o null si no hay). */
   private flowFor(from: ClipName, to: ClipName, at: number, mirror: boolean): Uint8Array | null {
-    if (!LINKS?.flows || !FLOWS) return null;
-    const mid = TURN_FRONT;
+    if (!this.pack.links?.flows || !this.pack.flows) return null;
+    const mid = this.pack.turnFront;
     const a = from === 'girar' && this.frameOf('girar') <= mid + 4 ? 'girar@medio' : from;
     const b = to === 'girar' && at > mid ? 'girar@medio' : to;
     // El giro empieza siempre al revés; en los demás casos, "~" es la malla para el que sale espejado.
-    const entry = LINKS.flows[`${a}>${b}${mirror && b !== 'girar' ? '~' : ''}`];
+    const entry = this.pack.links.flows[`${a}>${b}${mirror && b !== 'girar' ? '~' : ''}`];
     if (!entry) return null;
-    const rep = a === 'girar@medio' ? 0 : LINKS.near[from][this.frameOf(from)];
+    const rep = a === 'girar@medio' ? 0 : this.pack.links.near[from][this.frameOf(from)];
     if (rep >= entry.to.length) return null;
-    const [gw, gh] = LINKS.grid;
+    const [gw, gh] = this.pack.links.grid;
     const size = gw * gh * 4;
     const start = (entry.at + rep) * size;
-    return FLOWS.subarray(start, start + size);
+    return this.pack.flows.subarray(start, start + size);
   }
 
   private dropFading(): void {
@@ -624,20 +659,20 @@ export class DogVideo {
       if (wantPose === 'stand' && pose === 'sit') return [{ clip: 'levantarse', rate, pose: 'stand' }];
       // Estaba de frente (sentado mirándote o recién caído): gira hacia su lado al pararse.
       if (wantPose === 'stand' && pose === 'front' && this.current === 'frente') {
-        return [{ clip: 'girar', rate: TURN_RATE, from: TURN_FRONT + 1, pose: 'stand' }];
+        return [{ clip: 'girar', rate: TURN_RATE, from: this.pack.turnFront + 1, pose: 'stand' }];
       }
-      const toSide: Step = { clip: 'girar', rate: TURN_RATE, from: TURN_FRONT + 1, pose: 'stand' };
+      const toSide: Step = { clip: 'girar', rate: TURN_RATE, from: this.pack.turnFront + 1, pose: 'stand' };
       if (wantPose === 'lie') return [...(pose === 'front' ? [toSide] : []), { clip: 'echarse', rate: LIE_RATE, pose: 'lie' }];
       if (wantPose === 'sit' && pose === 'front') return [toSide, { clip: 'sentarse', rate, pose: 'sit' }];
       if (wantPose === 'sit' && pose === 'lie') {
         // Se incorpora solo hasta quedar sentado: el mismo punto por el que se echa desde sentado.
-        const sat = LINKS?.enter['sentado>echarse']?.f[0] ?? 35;
-        return [{ clip: 'pararse', rate, to: manifest.clips.pararse.frames - 1 - sat, pose: 'sit' }];
+        const sat = this.pack.links?.enter['sentado>echarse']?.f[0] ?? 35;
+        return [{ clip: 'pararse', rate, to: this.pack.clips.pararse.frames - 1 - sat, pose: 'sit' }];
       }
       if (wantPose === 'sit' && pose === 'stand') return [{ clip: 'sentarse', rate, pose: 'sit' }];
       if (wantPose === 'front') {
         // Para quedar de frente: medio giro hacia ti (parándose antes si hace falta).
-        const half: Step = { clip: 'girar', rate: TURN_RATE, from: 0, to: TURN_FRONT, mirror: true, pose: 'front' };
+        const half: Step = { clip: 'girar', rate: TURN_RATE, from: 0, to: this.pack.turnFront, mirror: true, pose: 'front' };
         const up: Step[] = pose === 'lie' ? [{ clip: 'pararse', rate, pose: 'stand' }] : pose === 'sit' ? [{ clip: 'levantarse', rate, pose: 'stand' }] : this.pause();
         return [...up, half];
       }
@@ -647,9 +682,9 @@ export class DogVideo {
     if (want === 'bostezar' && this.current !== 'bostezar') {
       return [
         ...this.pause(),
-        { clip: 'girar', rate: TURN_RATE, from: 0, to: TURN_FRONT, mirror: true, pose: 'stand' },
+        { clip: 'girar', rate: TURN_RATE, from: 0, to: this.pack.turnFront, mirror: true, pose: 'stand' },
         { clip: 'bostezar', rate: 1.1, from: 0, pose: 'stand' },
-        { clip: 'girar', rate: TURN_RATE, from: TURN_FRONT + 1, pose: 'stand' },
+        { clip: 'girar', rate: TURN_RATE, from: this.pack.turnFront + 1, pose: 'stand' },
       ];
     }
 
@@ -658,8 +693,8 @@ export class DogVideo {
         return [{ clip: 'arrancar', rate: 1, pose: 'stand', soft: 'caminar' }];
       }
       // Cerca de su destino: frena con el video, entrando en la misma parte del paso.
-      if (this.current === 'caminar' && view.remaining !== null && LINKS && MASKS) {
-        const options = LINKS.stops[this.frameOf('caminar')]?.map((f) => ({ f, d: this.stopDistance(f) })) ?? [];
+      if (this.current === 'caminar' && view.remaining !== null && this.pack.links && this.pack.masks) {
+        const options = this.pack.links.stops[this.frameOf('caminar')]?.map((f) => ({ f, d: this.stopDistance(f) })) ?? [];
         if (options.length && view.remaining <= Math.max(...options.map((o) => o.d))) {
           const left = view.remaining;
           const best = options.reduce((a, b) => (Math.abs(b.d - left) < Math.abs(a.d - left) ? b : a));
@@ -690,7 +725,7 @@ export class DogVideo {
       const side = this.shownPose !== 'front' && this.current !== 'colgando';
       if (view.hanging && view.state === 'drag' && side && this.current !== 'girar') {
         this.clearQueue();
-        this.queue = [{ clip: 'girar', rate: 4, from: 0, to: TURN_FRONT, mirror: true, pose: 'front' }];
+        this.queue = [{ clip: 'girar', rate: 4, from: 0, to: this.pack.turnFront, mirror: true, pose: 'front' }];
         this.load('colgando');
       }
       const lifting = view.hanging && view.state === 'drag' && this.queue[0]?.clip === 'girar' && this.runQueue();
@@ -711,7 +746,7 @@ export class DogVideo {
         for (const q of this.queue) this.load(q.clip);
         if (!this.queue.length || !this.runQueue()) {
           // La reverencia antes de jugar es el comienzo del estiramiento, más rápido.
-          const bite = manifest.clips.atrapar.frames / manifest.clips.atrapar.fps;
+          const bite = this.pack.clips.atrapar.frames / this.pack.clips.atrapar.fps;
           const rate = want === 'atrapar' ? bite / Math.max(0.7, view.stateDur) : view.state === 'bow' ? 1.8 : RATE[want] ?? 1;
           // La partida termina justo donde empieza la repetición de caminar.
           const from = this.current === 'arrancar' && want === 'caminar' ? 0 : undefined;
@@ -744,8 +779,8 @@ export class DogVideo {
   }
 
   private where(name: ClipName, flip: boolean, view: VideoView, x: number, y: number, scale: number): typeof this.place {
-    const clip: Clip = manifest.clips[name];
-    const k = ((DOG_LENGTH_UNITS * scale) / manifest.dogLengthPx) * clip.zoom;
+    const clip = this.pack.clips[name];
+    const k = ((DOG_LENGTH_UNITS * scale) / this.pack.lengthPx) * clip.zoom;
     let left = flip ? x + clip.anchorX * k : x - clip.anchorX * k;
     let top = y - clip.anchorY * k * view.squash;
     const px = x + view.pivotX, py = y + view.pivotY;
@@ -759,7 +794,7 @@ export class DogVideo {
       this.hang = Math.min(1, this.hang + Math.min(50, now - this.hangAt) / 170);
       this.hangAt = now;
       const t = this.hang * this.hang * (3 - 2 * this.hang);
-      const head = name === 'girar' ? MASKS?.girar.head[this.frameOf('girar')] : null;
+      const head = name === 'girar' ? this.pack.masks?.girar.head[this.frameOf('girar')] : null;
       const hand = head ? { x: head[0], y: head[1] + 6 } : this.handPoint();
       left += (px + (flip ? hand.x : -hand.x) * k - left) * t;
       top += (Math.min(py - hand.y * k, y + view.floor - clip.anchorY * k) - top) * t;
@@ -769,7 +804,7 @@ export class DogVideo {
   }
 
   private side(name: ClipName): MorphSide {
-    const c: Clip = manifest.clips[name];
+    const c = this.pack.clips[name];
     return { video: this.videos.get(name)!, x: -c.anchorX * c.zoom, y: -c.anchorY * c.zoom, w: c.width * c.zoom, h: c.height * c.zoom };
   }
 
@@ -786,7 +821,7 @@ export class DogVideo {
     const name = this.current;
     if (!name) return;
     const p = this.place;
-    const clip: Clip = manifest.clips[name];
+    const clip = this.pack.clips[name];
     ctx.save();
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
@@ -805,8 +840,8 @@ export class DogVideo {
       // El lienzo común está a tamaño normal: el del clip ya incluye su corrección (zoom).
       ctx.scale(1 / clip.zoom, 1 / clip.zoom);
       ctx.translate(clip.anchorX * clip.zoom, clip.anchorY * clip.zoom);
-      const morpher = f.flow && LINKS ? Morpher.get() : null;
-      if (morpher && morpher.draw(from, to, f.flow!, LINKS!.grid[0], LINKS!.grid[1], LINKS!.unit, t, mirror)) {
+      const morpher = f.flow && this.pack.links ? Morpher.get() : null;
+      if (morpher && morpher.draw(from, to, f.flow!, this.pack.links!.grid[0], this.pack.links!.grid[1], this.pack.links!.unit, t, mirror)) {
         ctx.drawImage(morpher.canvas, STAGE.x, STAGE.y);
       } else {
         this.blend(ctx, from, to, t, mirror);

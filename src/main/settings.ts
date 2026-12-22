@@ -126,7 +126,7 @@ export const WATER_CHOICES = [30, 45, 60, 90] as const;
 export const MEETING_LEAD_CHOICES = [1, 5, 10, 15] as const;
 export const SPECIES: [Species, string][] = [['dog', 'Perro salchicha'], ['cuy', 'Cuy']];
 export const CUY_COATS: [CuyCoat, string][] = [
-  ['tricolor', 'Tricolor'],
+  ['tricolor', 'Tricolor (realista)'],
   ['canela', 'Canela'],
   ['dorado', 'Dorado'],
   ['blanco', 'Blanco'],

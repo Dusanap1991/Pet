@@ -46,8 +46,11 @@ export class DogView {
   private scale: number;
   private dpr = 1;
   private gone = false;
-  /** Si es un cuy, su dibujo (el comportamiento es el mismo). */
+  private kind: Species = 'dog';
+  private cuyCoat: CuyCoat = 'tricolor';
+  /** El cuy dibujado (los pelajes que no tienen fotos, o con otro estilo). */
   private cuy: Cuy | null = null;
+  private readonly videos: Partial<Record<Species, DogVideo>> = {};
   private drawnAt = 0;
   /** Dónde va el gorro del perro realista (suavizado: que no tiemble con cada cuadro). */
   private hat: { x: number; y: number; a: number } | null = null;
@@ -70,23 +73,29 @@ export class DogView {
   }
 
   get species(): Species {
-    return this.cuy ? 'cuy' : 'dog';
+    return this.kind;
   }
 
-  /** Cambia de mascota. El cuy tiene su propio dibujo: el estilo elegido es solo para el perro. */
+  /** Cambia de mascota. Después hay que volver a poner el estilo (`setStyle`). */
   setSpecies(species: Species, coat: CuyCoat): void {
+    this.kind = species;
+    this.cuyCoat = coat;
+    this.dog.reach = species === 'cuy' ? 68 : 86;
+  }
+
+  /** Pone o saca el cuy dibujado. */
+  private setDrawnCuy(on: boolean): void {
     const dog = this.dog;
-    if (species === 'cuy') {
+    if (on) {
       this.cuy ??= new Cuy();
-      this.cuy.setCoat(coat);
+      this.cuy.setCoat(this.cuyCoat);
       this.cuy.outfit = this.look.outfit;
     } else if (this.cuy) {
       this.cuy = null;
       dog.headHint = null;
       dog.mouthHint = null;
     }
-    dog.other = !!this.cuy;
-    dog.reach = this.cuy ? 68 : 86;
+    dog.other = on;
   }
 
   get isPhoto(): boolean {
@@ -126,19 +135,24 @@ export class DogView {
     if (this.cuy) this.cuy.outfit = outfit;
     this.dog.setLook(coat, outfit);
     this.dog3d?.setLook(coat, outfit);
-    this.video?.setFilter(VIDEO_FILTER[coat] ?? '');
+    this.videos.dog?.setFilter(VIDEO_FILTER[coat] ?? '');
   }
 
   async setStyle(wanted: DogStyle): Promise<void> {
     if (this.gone) return;
-    const style = this.cuy ? '2d' : wanted;
+    // Las fotos del cuy son del tricolor: los otros pelajes (y los otros estilos) van dibujados.
+    const drawn = this.kind === 'cuy' && (wanted !== 'photo' || this.cuyCoat !== 'tricolor');
+    const style = drawn ? '2d' : wanted;
+    this.setDrawnCuy(drawn);
     const dog = this.dog;
     this.photo = style === 'photo';
     dog.photo = this.photo;
-    if (this.photo && !this.video) {
-      this.video = new DogVideo('../assets/dog/');
-      this.video.setFilter(VIDEO_FILTER[this.look.coat] ?? '');
-      dog.photoSpeeds = DogVideo.groundSpeeds();
+    if (this.photo) {
+      const video = (this.videos[this.kind] ??= new DogVideo(this.kind));
+      if (this.kind === 'dog') video.setFilter(VIDEO_FILTER[this.look.coat] ?? '');
+      if (this.video !== video) this.video?.setVisible(false);
+      this.video = video;
+      dog.photoSpeeds = video.groundSpeeds();
       dog.photoGround = () => (this.photo && this.video ? this.video.groundNow() : null);
       dog.photoStop = () => (this.photo && this.video ? this.video.stopState() : 'no');
       dog.photoBusy = () => this.photo && !!this.video && this.video.busy(dog.facing);
@@ -268,7 +282,7 @@ export class DogView {
   /** Lo saca de la pantalla (cuando se va el amigo). */
   destroy(): void {
     this.gone = true;
-    this.video?.destroy();
+    for (const v of Object.values(this.videos)) v.destroy();
     this.video = null;
     this.dog3d?.dispose();
     this.dog3d = null;

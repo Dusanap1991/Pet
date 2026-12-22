@@ -21,7 +21,7 @@ import numpy as np
 from scipy import ndimage as nd
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DIR = os.path.join(ROOT, 'assets', 'dog')
+DIR = os.path.join(ROOT, os.environ.get('PET_DIR', 'assets/dog'))
 # Clips donde sí se forman huecos reales (apoya el hocico en las patas): "gaps" en clips.json.
 with open(os.path.join(ROOT, 'scripts', 'clips', 'clips.json')) as fh:
     GAPS = {n for n, c in json.load(fh)['clips'].items() if c.get('gaps')}

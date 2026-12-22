@@ -33,6 +33,8 @@ CX, GROUND = 668, 812      # punto de apoyo
 K = 0.578                  # del lienzo de trabajo al video
 FPS = 24
 LOW = (448, 304)
+# Colgando, la foto lo muestra más lejos: así la cara mide casi lo mismo que de frente.
+ZOOM = {'colgando': 1.22}
 
 # Cada foto: cuánto moverla para que calce con las demás (el suelo se alinea solo).
 SHIFT = {'01-perfil': 0, '02-frente': -4, '03-tres-cuartos': 16, '04-casi-frente': 14, '05-echado': 14, '06-dormido': 14,
@@ -64,6 +66,18 @@ PAWS = {
     'tres': dict(nf=(795, 790), ff=(955, 770), nh=(425, 760)),
     'parado': dict(nf=(742, 638), ff=(797, 617), nh=(470, 785)),
 }
+# De casi de frente a frente, el cuerpo se esconde detrás de la cabeza: hacen falta más puntos (con "x_").
+# Cada fila: el mismo punto en 'casi' y en 'frente'.
+ROUND = np.float32([
+    [730, 795, 565, 795], [930, 780, 780, 795], [430, 750, 430, 740], [650, 400, 505, 395], [985, 385, 843, 385], [755, 440, 593, 435], [900, 438, 742, 435], [833, 545, 668, 545], [833, 610, 668, 612],
+    [825, 293, 668, 290], [700, 330, 550, 325], [935, 330, 790, 325], [833, 700, 668, 700], [833, 755, 668, 755],
+    # Anca y lomo: el contorno del cuerpo.
+    [660, 365, 508, 402], [580, 356, 478, 425], [500, 375, 452, 455], [420, 440, 425, 500], [365, 510, 410, 550], [340, 590, 401, 610], [343, 660, 403, 660], [360, 720, 415, 705],
+    # Franjas: naranja del lomo, blanca, y el comienzo de la cabeza.
+    [400, 560, 412, 590], [500, 540, 444, 570], [505, 660, 462, 680], [590, 560, 474, 570], [625, 660, 500, 660], [650, 480, 492, 480], [540, 690, 480, 710],
+    # Del otro lado la mejilla es el borde; el resto del cuerpo queda detrás.
+    [990, 500, 838, 480], [999, 590, 853, 580], [985, 670, 835, 670], [955, 720, 815, 720],
+])
 # Línea de la panza entre la pata trasera y la delantera (x0, x1, alturas): más abajo solo hay sombra.
 BELLY = {'perfil': (489, 735, 771, 771, 773, 779, 784), 'chillar': (437, 700, 763, 763, 766, 772, 775), 'echado': (406, 850, 782, 782, 782, 786, 792), 'dormido': (406, 850, 784, 784, 784, 788, 794),
          'comer': (432, 760, 763, 763, 766, 774, 786), 'tres': (476, 680, 761, 761, 762, 766, 772), 'parado': (519, 560, 764, 764)}
@@ -126,7 +140,7 @@ def points(pose):
     """Los puntos que tienen que calzar entre dos fotos: patas, ojos y nariz."""
     out = dict(PAWS.get(pose, {}))
     eyes = mark(pose, 'eyes')
-    if pose not in ('frente', 'colgando'):
+    if pose not in ('casi', 'frente', 'colgando'):
         out['eye'] = eyes[0]
         out['nose'] = mark(pose, 'nose')
     return out
@@ -245,10 +259,28 @@ def matches(pa, pb):
     return pairs
 
 
+# De frente se ve también el otro costado: al girar se esconde detrás de la mejilla.
+FAR_SIDE = np.float32([[1001, 480, 895, 480], [1004, 590, 930, 600], [1002, 590, 885, 590], [985, 690, 915, 690], [975, 735, 905, 740]])
+
+
+def warp(pts, hidden):
+    """Una deformación suave que lleva cada punto a su par (y la inversa)."""
+    from scipy.interpolate import RBFInterpolator
+    k = LOW[0] / W
+    x, y = np.meshgrid(np.arange(LOW[0]), np.arange(LOW[1]))
+    at = np.stack([x.ravel(), y.ravel()], 1).astype(np.float64)
+    one = lambda p, q: RBFInterpolator(p * k, (q - p) * k, kernel='thin_plate_spline', smoothing=1.0)(at).T.reshape(2, LOW[1], LOW[0])
+    return np.stack([one(pts[:, :2], pts[:, 2:]), one(np.vstack([pts, hidden])[:, 2:], np.vstack([pts, hidden])[:, :2])]).astype(np.float32)
+
+
 def mesh(a, b, key, pa=None, pb=None):
     path = os.path.join(CACHE, f'malla-{key}.npy')
     if os.path.exists(path):
         return np.load(path)
+    if key == 'casi-frente':
+        out = warp(ROUND, FAR_SIDE)
+        np.save(path, out)
+        return out
     global _mover
     import torch
     import flows as F
@@ -289,6 +321,12 @@ def tween(a, b, t, key, pa=None, pb=None, mix=(0.25, 0.75)):
         up = lambda q: cv2.resize(q * 2 + 0.5, (W, H), interpolation=cv2.INTER_LINEAR)
         return sample(im, up(qx), up(qy))
     w = float(sm(*mix, t))
+    if key == 'casi-frente' and 0 < w < 1:
+        # Lo que una foto ya no muestra lo pone la otra: nada queda translúcido.
+        p, q = go(a, f, t), go(b, g, 1 - t)
+        c = (p * (1 - w) + q * w) / np.maximum(p[..., 3:] * (1 - w) + q[..., 3:] * w, 1e-3)
+        al = np.maximum(p[..., 3:] * sm(0.05, 0.35, 1 - w), q[..., 3:] * sm(0.05, 0.35, w))
+        return np.dstack([(c[..., :3] * al).clip(0, 1), al])
     m = (go(a, f, t) if w < 1 else 0) * (1 - w) + (go(b, g, 1 - t) if w > 0 else 0) * w
     al = np.clip((m[..., 3:] - 0.5) * (1 + 9 * min(w, 1 - w)) + 0.5, 0, 1)
     return np.dstack([m[..., :3] / np.maximum(m[..., 3:], 0.01) * al, al])
@@ -715,7 +753,7 @@ def build(name):
         al.append(a)
     rgb, al = np.stack(rgb), np.stack(al)
     process.OUT_DIR = OUT
-    return name, process.export(name, {'crf': 27}, FPS, rgb, al, speeds(name), GROUND * K, CX * K, name in LOOPS)
+    return name, process.export(name, {'crf': 27, 'zoom': ZOOM.get(name, 1)}, FPS, rgb, al, speeds(name), GROUND * K, CX * K, name in LOOPS)
 
 
 def main():
