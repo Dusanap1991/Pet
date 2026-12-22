@@ -313,6 +313,11 @@ function updateFullscreen(): void {
 
 // -------------------------------------------------------- recordatorios
 
+/** Ícono de las ventanas en Windows (en Mac lo pone el sistema). Así también cambia al actualizarse. */
+function windowIcon(): { icon?: string } {
+  return isMac ? {} : { icon: path.join(__dirname, '../assets/icon.png') };
+}
+
 function openReminderForm(): void {
   if (reminderWin && !reminderWin.isDestroyed()) {
     reminderWin.show();
@@ -323,6 +328,7 @@ function openReminderForm(): void {
     width: 450,
     height: 420,
     useContentSize: true,
+    ...windowIcon(),
     title: 'Nuevo recordatorio',
     show: false,
     resizable: false,
@@ -472,6 +478,7 @@ function openPanel(kind: PanelKind): void {
     minimizable: kind !== 'quick',
     maximizable: kind !== 'quick',
     alwaysOnTop: kind === 'quick',
+    ...windowIcon(),
     title: { day: 'Mi día', settings: 'Ajustes', quick: 'Nota rápida', notes: 'Notas' }[kind],
     show: false,
     autoHideMenuBar: true,

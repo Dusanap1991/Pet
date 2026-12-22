@@ -194,7 +194,7 @@ Otros comandos:
 | `npm test` | Pruebas de la lógica de actividad, foco y configuración. |
 | `npm run typecheck` | Chequeo de tipos. |
 | `npm run dist` | Genera el instalador para el sistema en el que estás (queda en `release/`). |
-| `npm run icons` | Regenera los íconos a partir del dibujo del perro (necesita Playwright instalado en la máquina). |
+| `npm run icons` | Regenera los íconos con la cara del perro de los videos (necesita Python con numpy y Pillow, y ffmpeg). |
 
 ## Cómo está hecho
 
