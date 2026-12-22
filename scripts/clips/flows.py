@@ -19,6 +19,7 @@ import json
 import os
 import subprocess
 import sys
+from multiprocessing import get_context
 
 import cv2
 import numpy as np
@@ -27,7 +28,7 @@ from scipy import ndimage as nd
 from torchvision.models.optical_flow import Raft_Large_Weights, raft_large
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DIR = os.path.join(ROOT, 'assets', 'dog')
+DIR = os.path.join(ROOT, os.environ.get('PET_DIR', 'assets/dog'))
 # Lienzo común: alrededor del punto de apoyo, a tamaño normal.
 X0, Y0, W, H = -440, -480, 880, 504
 GRID = (44, 25)
@@ -50,6 +51,10 @@ FROM_MID = ['bostezar', 'frente', 'ladear', 'colgando']
 # Al levantarlo pasa al giro desde cualquier pose.
 PAIRS |= {(a, 'girar') for a in ('sentado', 'mirarSentado', 'echado', 'mirarEchado', 'dormir', 'sentarse', 'echarse')}
 REPS = {'quieto': 9, 'feliz': 6, 'ladrar': 4, 'sentado': 7, 'echado': 9, 'dormir': 2, 'frente': 6, 'colgando': 4, 'caminar': 6, 'correr': 8, 'olfatear': 6, 'comer': 4}
+
+if DIR.endswith('cuy'):
+    # Los videos del cuy salen de pocas fotos: sus poses varían mucho menos.
+    REPS = {'feliz': 5, 'ladrar': 3, 'caminar': 6, 'correr': 5, 'olfatear': 3, 'comer': 3, 'dormir': 1}
 
 
 def load(clip):
@@ -204,6 +209,56 @@ def pack(flow):
     return np.clip(np.round(small / UNIT) + 128, 0, 255).astype(np.uint8)
 
 
+def quantize(f):
+    return np.clip(np.round(f.transpose(1, 2, 0) / UNIT) + 128, 0, 255).astype(np.uint8).ravel()
+
+
+_own = None
+
+
+def solve(pairs):
+    """Las mallas de ida y vuelta de varios cambios (en un proceso aparte)."""
+    global _own
+    torch.set_num_threads(1)
+    cv2.setNumThreads(1)
+    _own = _own or Mover()
+    small = lambda f: (np.stack([pack(f)]).reshape(GRID[1], GRID[0], 2).transpose(2, 0, 1).astype(np.float32) - 128) * UNIT
+    raw = [_own.between(a, b) for a, b in pairs]
+    go = fit(pairs, [small(ab) for ab, _ in raw])
+    back = fit([(b, a) for a, b in pairs], [small(ba) for _, ba in raw])
+    return [np.concatenate([quantize(f), quantize(g)]) for f, g in zip(go, back)]
+
+
+class Poses:
+    """Reconoce poses repetidas entre videos, para no calcular dos veces el mismo cambio."""
+
+    def __init__(self):
+        self.seen = []
+
+    def id(self, frame):
+        v = cv2.resize(frame, (72, 42), interpolation=cv2.INTER_AREA).astype(np.float32)
+        for k, (u, _) in enumerate(self.seen):
+            if np.abs(u - v).mean() < 0.9:
+                return k
+        self.seen.append((v, frame))
+        return len(self.seen) - 1
+
+
+def solve_all(jobs, frames_of):
+    poses = Poses()
+    keys = [tuple(poses.id(f) for f in frames_of(j)) for j in jobs]
+    todo = sorted({k for k in keys if k[0] != k[1]})
+    print(f'{len(jobs)} cambios, {len(poses.seen)} poses, {len(todo)} mallas por calcular', flush=True)
+    still = np.full(GRID[0] * GRID[1] * 4, 128, np.uint8)
+    done = {(k, k): still for k in range(len(poses.seen))}
+    parts = [todo[k:k + 8] for k in range(0, len(todo), 8)]
+    with get_context('spawn').Pool(min(4, os.cpu_count())) as pool:
+        for n, (part, got) in enumerate(zip(parts, pool.imap(solve, [[(poses.seen[a][1], poses.seen[b][1]) for a, b in part] for part in parts]))):
+            done.update(zip(part, got))
+            print(f'listas {len(done) - len(poses.seen)}/{len(todo)}', flush=True)
+    return [done[k] for k in keys]
+
+
 def main():
     path = os.path.join(DIR, 'transitions.json')
     with open(os.path.join(DIR, 'manifest.json')) as fh:
@@ -239,6 +294,12 @@ def main():
         every = sorted((j for j in jobs if f'{j[0]}>{j[1]}' in done), key=lambda j: (index[f'{j[0]}>{j[1]}']['at'], jobs.index(j)))
         jobs = [j for j in jobs if f'{j[0]}>{j[1]}' not in done]
     print(len(jobs), 'cambios', flush=True)
+    if not data:
+        frames_of = lambda j: (placed[j[0].split('@')[0]][j[2]][:, ::-1].copy() if j[1] == 'girar' or j[1].endswith('~') else placed[j[0].split('@')[0]][j[2]], placed[j[1].strip('~').split('@')[0]][j[3]])
+        data = solve_all(jobs, frames_of)
+        for k, (a, b, _, j) in enumerate(jobs):
+            index.setdefault(f'{a}>{b}', {'at': k, 'to': []})['to'].append(int(j))
+        return save(path, table, data, index, near)
     mover = Mover() if jobs else None
     for k, (a, b, i, j) in enumerate(jobs):
         fa, fb = placed[a.split('@')[0]][i], placed[b.strip('~').split('@')[0]][j]
@@ -260,9 +321,12 @@ def main():
     both = [frames_of(j) for j in todo]
     go = fit(both, [g[0] for g in grids])
     back = fit([(b, a) for a, b in both], [g[1] for g in grids])
-    q = lambda f: np.clip(np.round(f.transpose(1, 2, 0) / UNIT) + 128, 0, 255).astype(np.uint8).ravel()
     for k, (f, g) in enumerate(zip(go, back)):
-        data[first + k] = np.concatenate([q(f), q(g)])
+        data[first + k] = np.concatenate([quantize(f), quantize(g)])
+    save(path, table, data, index, near)
+
+
+def save(path, table, data, index, near):
     raw = np.stack(data)
     with open(os.path.join(DIR, 'flows.bin'), 'wb') as fh:
         # De a planos y por diferencias: comprime mucho mejor.

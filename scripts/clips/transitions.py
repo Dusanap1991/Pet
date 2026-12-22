@@ -20,7 +20,7 @@ import numpy as np
 from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DIR = os.path.join(ROOT, 'assets', 'dog')
+DIR = os.path.join(ROOT, os.environ.get('PET_DIR', 'assets/dog'))
 STEP = 3
 # Lienzo común, en px del clip a tamaño normal: alrededor del punto de apoyo.
 X0, X1, Y0, Y1 = -440, 440, -480, 24
@@ -30,6 +30,10 @@ GRID = (88, 50)
 CROWN = ['comer', 'atrapar', 'olfatear', 'dormir', 'echado', 'estirarse', 'echarse', 'pararse', 'frenar']
 MOUTH = ['comer', 'atrapar', 'olfatear']
 ENTRY = {'frenar': 46, 'echarse': 52, 'arrancar': 8, 'pararse': 12, 'sentarse': 10, 'levantarse': 10, 'estirarse': 6}
+
+if DIR.endswith('cuy'):
+    # Los del cuy son más cortos (ver cuy_build.py).
+    ENTRY = {'frenar': 36, 'echarse': 22, 'arrancar': 2, 'pararse': 4, 'sentarse': 3, 'levantarse': 3, 'estirarse': 3}
 
 
 def heads(name):

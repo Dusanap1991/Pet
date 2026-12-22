@@ -12,6 +12,8 @@ from scipy import ndimage as nd
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PHOTOS = os.path.join(ROOT, 'media', 'cuy')
 WIDTH = 1344
+# Zonas que son cuy aunque se vean verdes (px de la foto a 2000 de ancho).
+SOLID = {'09-parado': [(930, 700), (1200, 640), (1215, 740), (1170, 785), (1120, 815), (1085, 850), (1045, 885), (985, 905), (930, 850)]}
 
 
 def cutout(name):
@@ -53,6 +55,12 @@ def cutout(name):
     floor = np.clip((np.arange(len(a))[:, None] - (ys.max() - 190)) / 60, 0, 1)
     a = a * (1 - floor * np.clip((near - 5) / 8, 0, 1))
     a = np.clip((a - 0.06) / 0.92, 0, 1)
+    for name_, pts in SOLID.items():
+        # Panza blanca tan verde por el reflejo que parece fondo.
+        if name_ == name:
+            m = np.zeros(a.shape, np.float32)
+            cv2.fillPoly(m, [np.int32(np.float32(pts) * img.shape[1] / 2000)], 1.0)
+            a = np.maximum(a, cv2.GaussianBlur(m, (0, 0), 2))
     # Quita el reflejo verde: el pelo nunca es más verde que su rojo y azul.
     warm = np.clip((r - b) * 4 - 0.15, 0, 1)
     cap = np.maximum(r, b) * 0.965 * (1 - warm) + (r * 0.56 + b * 0.26) * warm

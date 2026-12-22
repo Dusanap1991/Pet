@@ -428,7 +428,7 @@ def export(name, spec, fps, rgbs, alphas, speeds, ground, center, loop):
     write_mask(name, alphas[:, y0:y1, x0:x1], speeds)
 
     size = os.path.getsize(os.path.join(OUT_DIR, f'{name}.webm'))
-    print(f'  → assets/dog/{name}.webm  {x1 - x0}x{y1 - y0}, {len(rgbs)} cuadros, {size / 1024:.0f} KB')
+    print(f'  → {os.path.relpath(OUT_DIR, ROOT)}/{name}.webm  {x1 - x0}x{y1 - y0}, {len(rgbs)} cuadros, {size / 1024:.0f} KB')
     return {
         'file': f'{name}.webm',
         'poster': f'{name}.webp',

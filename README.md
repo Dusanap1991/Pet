@@ -210,9 +210,10 @@ también puede ser perro o cuy. El cuy tiene seis colores, su propia comida (zan
 lechuga y pimentón), chilla en vez de ladrar y salta de alegría ("popcorn"). El resto
 funciona igual: avisos, tareas, órdenes, juegos.
 
-Usa el mismo comportamiento que el perro (`src/renderer/dog/dog.ts`) con otro cuerpo
-(`src/renderer/cuy/`): las partes se pintan pelo a pelo una vez y después solo se mueven.
-Para uno realista hacen falta videos: ver [media/clips/CUY.md](media/clips/CUY.md).
+Con el estilo **Realista**, el cuy **tricolor** es de verdad: sus movimientos salen de 11 fotos
+(ver [media/cuy/LEEME.md](media/cuy/LEEME.md)) y usa el mismo motor que el perro. Los otros
+cinco colores son ilustrados (`src/renderer/cuy/`): las partes se pintan pelo a pelo una vez y
+después solo se mueven.
 
 ## Cómo está hecho
 
