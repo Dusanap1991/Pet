@@ -184,6 +184,14 @@ async function installFromFiles(root: string, info: UpdateInfo, files: Record<st
   return writeVersion(root, info, out);
 }
 
+/** Cuánto rato sin nadie en el equipo antes de reiniciarse solo para estrenar la versión nueva. */
+export const AUTO_RESTART_AWAY_MS = 10 * 60_000;
+
+/** ¿Se puede reiniciar sin que nadie lo note ni se pierda nada? */
+export function canAutoRestart(s: { ready: boolean; awayMs: number; focusing: boolean; windowsOpen: boolean; hidden: boolean; dnd: boolean; waiting: boolean; ballOut: boolean }): boolean {
+  return s.ready && s.awayMs >= AUTO_RESTART_AWAY_MS && !s.focusing && !s.windowsOpen && !s.hidden && !s.dnd && !s.waiting && !s.ballOut;
+}
+
 export type Fetcher = (url: string) => Promise<{ ok: boolean; status: number; arrayBuffer(): Promise<ArrayBuffer> }>;
 
 /**

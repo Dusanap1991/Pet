@@ -35,6 +35,18 @@ colgando del pellejo (de frente; la mano se borra sola con `removeHand`), sentad
 de frente, bostezar, estirarse (también es la reverencia antes de jugar),
 sacudirse y echarse (y pararse, que es el mismo al revés).
 
+De los mismos videos salen además `arrancar` y `frenar` (antes y después del tramo de
+caminar) y `girar` (del bostezo: pasa de frente a perfil; al revés y espejado da la media
+vuelta completa).
+
+**Después de procesar cualquier clip** hay que recalcular cómo se encadenan:
+
+```
+python3 scripts/clips/transitions.py
+```
+
+(`npm test` avisa si se olvida.)
+
 Los que faltan: rascarse la oreja y ladear la cabeza (cuando le hablas).
 
 Si un video nuevo sale con el perro más cerca o más lejos que en los demás, se

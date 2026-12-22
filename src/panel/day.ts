@@ -76,7 +76,10 @@ function render(v: DayView): void {
     bar.setAttribute('aria-valuenow', String(n));
     bar.setAttribute('aria-valuemax', String(goal));
     bar.setAttribute('aria-label', 'Meta de agua');
-    return el('div', { className: 'stat' }, el('b', { textContent: `${n} / ${goal}` }), el('span', { textContent: n >= goal ? 'vasos · ¡meta cumplida!' : 'vasos de agua' }), bar);
+    const add = el('button', { className: 'plus', type: 'button', textContent: '+', title: 'Tomé un vaso' });
+    add.setAttribute('aria-label', 'Anotar un vaso de agua');
+    add.addEventListener('click', () => void panel().invoke('water:add'));
+    return el('div', { className: 'stat' }, el('b', { textContent: `${n} / ${goal}` }), el('span', { textContent: n >= goal ? 'vasos · ¡meta cumplida!' : 'vasos de agua' }), bar, add);
   };
   const stat = (value: string, label: string): HTMLElement => el('div', { className: 'stat' }, el('b', { textContent: value }), el('span', { textContent: label }));
   $('stats').replaceChildren(

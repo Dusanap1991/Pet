@@ -51,6 +51,8 @@ export interface Settings {
   firstDay: string;
   /** Puntos de entrenamiento (órdenes cumplidas). */
   trainingPoints: number;
+  /** Compilación con que se abrió la última vez (para contar que se actualizó). */
+  lastBuild: number;
   /** Un segundo perro que juega con el primero. */
   friend: boolean;
   friendName: string;
@@ -94,6 +96,7 @@ export const DEFAULT_SETTINGS: Settings = {
   postureReminders: false,
   firstDay: '',
   trainingPoints: 0,
+  lastBuild: 0,
   friend: false,
   friendName: 'Canela',
   friendCoat: 'chocolate',
@@ -158,6 +161,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   if (typeof r.postureReminders === 'boolean') out.postureReminders = r.postureReminders;
   if (typeof r.firstDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.firstDay)) out.firstDay = r.firstDay;
   if (typeof r.trainingPoints === 'number' && r.trainingPoints >= 0) out.trainingPoints = Math.min(1000, Math.round(r.trainingPoints));
+  if (typeof r.lastBuild === 'number' && Number.isInteger(r.lastBuild) && r.lastBuild >= 0) out.lastBuild = r.lastBuild;
   if (typeof r.friend === 'boolean') out.friend = r.friend;
   if (typeof r.friendName === 'string') out.friendName = r.friendName.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME) || DEFAULT_SETTINGS.friendName;
   if (COATS.some(([id]) => id === r.friendCoat)) out.friendCoat = r.friendCoat as Coat;

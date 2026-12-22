@@ -289,10 +289,13 @@ function handle(e: PetEvent): void {
       const ok = dog.command(e.cmd, e.chance);
       if (ok) {
         report('obeyed');
-        const praise = ['¡Hecho! 🐾', '¡Listo, jefe!', '¡Así? 🐶', '¡Mírame!'];
+        const praise = ['¡Hecho! 🐾', '¡Listo, jefe!', '¿Así? 🐶', '¡Mírame!'];
         // Solo el globo: un aviso normal lo haría ladrar y deshacer la orden.
-        bubble.say(e.cmd === 'bark' ? '¡Guau! ¡Guau!' : e.cmd === 'stay' ? 'Quieto… 🧘 (no me muevo)' : praise[Math.floor(Math.random() * praise.length)], 2500);
+        bubble.say(e.cmd === 'bark' ? '¡Guau! ¡Guau!' : e.cmd === 'stay' ? 'Quieto… 🧘 (no me muevo)' : e.cmd === 'sleep' ? 'Zzz… (te estoy mirando)' : praise[Math.floor(Math.random() * praise.length)], 2500);
         if (e.cmd === 'bark' && soundOn && !dnd) bark(2);
+        // El amigo a veces lo imita.
+        const cmd = e.cmd;
+        if (Math.random() < 0.6) window.setTimeout(() => friend && !friend.leaving && friend.dog.free && friend.dog.command(cmd, 0.8), 600);
       } else {
         const confused = ['¿Eh? 🤔', '¿Qué cosa?', 'Mmm… no entendí 🙃'];
         bubble.say(confused[Math.floor(Math.random() * confused.length)], 2500);

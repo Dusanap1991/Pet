@@ -252,6 +252,21 @@
   min-height: 13px;
 }
 
+.stat:has(.plus) {
+  position: relative;
+}
+
+.stat .plus {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  line-height: 1;
+}
+
 .stat .goal {
   height: 5px;
   margin-top: 6px;

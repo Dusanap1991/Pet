@@ -19,7 +19,7 @@ import {
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { Ambient, DogCommand, PetEvent, PetReport, PetSize } from '../shared/types';
+import type { Ambient, PetEvent, PetReport, PetSize } from '../shared/types';
 import { ActivityTracker } from './activity';
 import { FocusSession } from './focus';
 import { Achievements, type Achievement, type Counter } from './achievements';
@@ -33,7 +33,8 @@ import { Pomodoro, POMODORO } from './pomodoro';
 import { quoteOfDay } from './quotes';
 import { formatNumber } from './calc';
 import { CountdownStore, daysUntil, together } from './countdowns';
-import { obeyChance, trainingLevel } from './training';
+import { commandMenu, levelUp, obeyChance, trainingLevel } from './training';
+import { SNOOZE_CHOICES, Snooze } from './snooze';
 import { parseQuick } from './quick';
 import { ReminderStore, parseRequest, repeatLabel } from './reminders';
 import { DailyTrigger, FRIDAY, WEEKDAYS, parseHHMM } from './schedule';
@@ -41,7 +42,7 @@ import { StatsStore } from './stats';
 import { forecastUrl, geocodeUrl, parseForecast, parsePlace, weatherMessage, type Place } from './weather';
 import { isSouthern, outfitFor } from '../shared/season';
 import { TaskNudger, TaskStore } from './tasks';
-import { checkForUpdate } from './updater';
+import { canAutoRestart, checkForUpdate } from './updater';
 import { WaterReminder } from './water';
 import { BREAK_CHOICES, COATS, WATER_CHOICES, WATER_GOALS, loadSettings, sanitizeSettings, saveSettings, type Settings } from './settings';
 import { dayKey } from './store';
@@ -141,7 +142,10 @@ let posture: WaterReminder;
 const dailyEvents = new DailyTrigger(600);
 /** Cuándo obedeció la última orden: un premio poco después le enseña el doble. */
 let lastObeyAt = 0;
-const COMMANDS: [DogCommand, string][] = [['sit', '🪑 Siéntate'], ['lie', '🛏️ Échate'], ['stay', '✋ Quieto'], ['spin', '🔄 Gira'], ['bark', '🗣️ Habla (ladra)']];
+/** El último recordatorio que sonó (para posponerlo). */
+const snooze = new Snooze();
+/** Desde cuándo no hay nadie en el equipo (ms), o null. */
+let awayFrom: number | null = null;
 
 const SHORTCUTS = { note: 'Control+Alt+N', focus: 'Control+Alt+F', pet: 'Control+Alt+P', come: 'Control+Alt+V' } as const;
 const AMBIENTS: [Ambient, string][] = [['off', 'Apagado'], ['rain', 'Lluvia'], ['waves', 'Olas'], ['brown', 'Ruido marrón']];
@@ -353,6 +357,22 @@ function isFromReminderForm(event: IpcMainEvent): boolean {
   return reminderWin !== null && !reminderWin.isDestroyed() && event.sender === reminderWin.webContents;
 }
 
+function snoozeLast(minutes: number): void {
+  const r = snooze.take(minutes, Date.now());
+  if (r && reminders.add(r)) send({ type: 'notice', text: `Listo, te lo recuerdo de nuevo a las ${clock(r.at).replace('mañana ', '')}.` });
+  refreshTray();
+}
+
+/** Si acaba de sonar un recordatorio, lo primero del menú es posponerlo. */
+function snoozeMenu(): MenuItemConstructorOptions[] {
+  const text = snooze.current(Date.now());
+  if (!text) return [];
+  return [
+    { label: `⏰ Posponer "${text.length > 30 ? `${text.slice(0, 29)}…` : text}"`, submenu: SNOOZE_CHOICES.map(([m, label]) => ({ label, click: () => snoozeLast(m) })) },
+    { type: 'separator' },
+  ];
+}
+
 function startTimer(minutes: number): void {
   reminders.add({ text: `¡Pasaron ${minutes} min!`, at: Date.now() + minutes * 60_000 });
   send({ type: 'notice', text: `Listo, te aviso en ${minutes} min.` });
@@ -405,7 +425,7 @@ async function lookForUpdate(manual: boolean): Promise<void> {
     const build = await checkForUpdate(updateRoot(), updateReady ?? __PET_BUILD__, (url) => net.fetch(url, { cache: 'no-store' }), localDirs);
     if (build !== null) {
       updateReady = build;
-      send({ type: 'notice', text: '¡Hay una versión nueva! Reinicia desde mi menú para estrenarla.' });
+      send({ type: 'notice', text: '¡Hay una versión nueva! La estreno cuando te levantes un rato, o reinicia desde mi menú.' });
     } else if (manual) {
       send({ type: 'notice', text: updateReady ? 'La versión nueva ya está lista: reinicia desde mi menú.' : 'Ya tienes la última versión.' });
     }
@@ -551,6 +571,10 @@ function registerPanelHandlers(): void {
     }
     refreshTray();
     return done;
+  });
+  handle('water:add', ['day'], () => {
+    addWater();
+    return true;
   });
   handle('habit:add', ['day'], (name) => (typeof name === 'string' ? habits.add(name, Date.now()) : null));
   handle('habit:remove', ['day'], (id) => {
@@ -838,7 +862,7 @@ function onReport(kind_: PetReport): void {
       // Premio justo después de obedecer: aprende el doble.
       if (now - lastObeyAt < 20_000) {
         lastObeyAt = 0;
-        updateSettings({ trainingPoints: settings.trainingPoints + 1 });
+        addTraining();
         queueNotice('¡Gracias! Con premio aprendo más rápido 🎓');
       }
       break;
@@ -853,7 +877,7 @@ function onReport(kind_: PetReport): void {
       break;
     case 'obeyed':
       lastObeyAt = now;
-      updateSettings({ trainingPoints: settings.trainingPoints + 1 });
+      addTraining();
       bump('obeyed');
       break;
     case 'play':
@@ -865,19 +889,8 @@ function onReport(kind_: PetReport): void {
     case 'drank': {
       // Solo cuenta si hubo un aviso de agua hace poco.
       if (now - lastWaterAt > 3 * 60_000) return;
-      lastWaterAt = 0;
-      stats.add(now, 'water');
-      mood.apply('water');
-      bump('water');
-      const n = stats.today(now).water;
-      if (n === settings.waterGoal) {
-        bump('waterGoals');
-        send({ type: 'notice', text: `🎉 ¡Meta de agua cumplida! ${n} vasos hoy.` });
-      } else {
-        const left = settings.waterGoal - n;
-        send({ type: 'notice', text: `¡Bien! ${n === 1 ? 'Primer vaso' : `Van ${n} vasos`} de hoy 💧${left > 0 ? ` (faltan ${left})` : ''}` });
-      }
-      break;
+      addWater();
+      return;
     }
     case 'stretched':
       stats.add(now, 'stretches');
@@ -909,6 +922,33 @@ function dropAtCursor(kind?: 'cookie' | 'bone' | 'sausage'): void {
   const p = screen.getCursorScreenPoint();
   const inside = p.x >= bounds.x && p.x < bounds.x + bounds.width && p.y >= bounds.y && p.y < bounds.y + bounds.height;
   send({ type: 'treat', kind, x: inside ? p.x - bounds.x : undefined });
+}
+
+/** Anota un vaso de agua, lo haya recordado el perro o no, y corre el próximo aviso. */
+function addWater(): void {
+  const now = Date.now();
+  lastWaterAt = 0;
+  stats.add(now, 'water');
+  mood.apply('water');
+  water.postpone(now, settings.waterEveryMin * 60_000);
+  const n = stats.today(now).water;
+  const left = settings.waterGoal - n;
+  // Primero cuántos van; si hay un logro, viene después.
+  queueNotice(n === settings.waterGoal
+    ? `🎉 ¡Meta de agua cumplida! ${n} vasos hoy.`
+    : `¡Bien! ${n === 1 ? 'Primer vaso' : `Van ${n} vasos`} de hoy 💧${left > 0 ? ` (faltan ${left})` : ''}`);
+  bump('water');
+  if (n === settings.waterGoal) bump('waterGoals');
+  sendMood();
+  dayChanged();
+  refreshTray();
+}
+
+function addTraining(): void {
+  const before = settings.trainingPoints;
+  updateSettings({ trainingPoints: before + 1 });
+  const up = levelUp(before, settings.trainingPoints);
+  if (up) gentle(up);
 }
 
 function setBall(out: boolean): void {
@@ -1149,7 +1189,9 @@ function visibilityMenu(): MenuItemConstructorOptions[] {
 
 function buildMenu(): Menu {
   const shown = win !== null && !win.isDestroyed() && win.isVisible();
+  const glasses = stats.today(Date.now()).water;
   const template: MenuItemConstructorOptions[] = [
+    ...snoozeMenu(),
     ...(settings.name ? [{ label: `🐶 ${settings.name}`, enabled: false }] : []),
     ...(inMeeting(Date.now()) ? [{ label: '📅 En reunión: avisos en pausa', enabled: false }] : []),
     ...(inDnd(Date.now()) ? [{ label: `🤫 No molestar hasta ${clock(dndUntil!)}`, enabled: false }] : []),
@@ -1172,8 +1214,9 @@ function buildMenu(): Menu {
     {
       label: `Órdenes (${trainingLevel(settings.trainingPoints).label.toLowerCase()})`,
       enabled: shown,
-      submenu: COMMANDS.map(([cmd, label]) => ({
+      submenu: commandMenu(settings.trainingPoints).map(({ cmd, label, known }) => ({
         label,
+        enabled: known,
         click: () => send({ type: 'command', cmd, chance: obeyChance(settings.trainingPoints) }),
       })),
     },
@@ -1193,6 +1236,7 @@ function buildMenu(): Menu {
       ],
     },
     { label: tasks.pending.length ? `Mi día (${tasks.pending.length} pendientes)…` : 'Mi día…', click: () => openPanel('day') },
+    { label: `💧 Tomé un vaso de agua (${glasses} de ${settings.waterGoal})`, click: addWater },
     {
       label: 'Ven aquí',
       enabled: shown || userHidden,
@@ -1399,6 +1443,7 @@ function tickActivity(): void {
       water.postpone(now, 90_000);
       notify({ type: 'reminder', text: due.map((r) => r.text).join('\n') });
       bump('reminders', due.length);
+      snooze.rang(due.map((r) => r.text), now);
       refreshTray();
     }
   }
@@ -1418,7 +1463,7 @@ function tickActivity(): void {
 
   const tired = eyes.tick({ now, enabled: settings.eyeBreaks && shown, everyMin: 20, away: tracker.isAway, quiet: inMeeting(now) || inDnd(now) || thirsty });
   if (tired) send({ type: 'eyes' });
-  const slouch = posture.tick({ now, enabled: settings.postureReminders && shown, everyMin: 40, away: tracker.isAway, quiet: inMeeting(now) || inDnd(now) || thirsty || tired });
+  const slouch = posture.tick({ now, enabled: settings.postureReminders && shown, everyMin: 40, away: tracker.isAway, quiet: focusing() || inMeeting(now) || inDnd(now) || thirsty || tired });
   if (slouch) queueNotice('🪑 ¿Cómo va tu postura? Espalda apoyada, hombros sueltos y pantalla a la altura de los ojos.');
 
   syncAmbient();
@@ -1491,6 +1536,15 @@ function tickDay(now: number, shown: boolean): void {
 
   if (++slowTick % 5 !== 0) return;
   const away = tracker.isAway;
+  awayFrom = away ? awayFrom ?? now : null;
+  const windowsOpen = Object.values(panels).some((w) => w && !w.isDestroyed()) || (reminderWin !== null && !reminderWin.isDestroyed());
+  if (canAutoRestart({
+    ready: updateReady !== null, awayMs: awayFrom === null ? 0 : now - awayFrom, focusing: pomodoro.active || focus.active, windowsOpen,
+    hidden: userHidden, dnd: dndUntil !== null, waiting: held.length > 0 || meetingHeld.length > 0 || noticeQueue.length > 0, ballOut,
+  })) {
+    restartToUpdate();
+    return;
+  }
   const quiet = focusing() || !shown || meetingNow;
 
   const today = dayKey(now);
@@ -1716,6 +1770,10 @@ function start(): void {
     if (tracker.isAway) send({ type: 'away' });
     if (focus.active) send({ type: 'focus-start', minutes: focus.minutes });
     if (pomodoro.inFocus) send({ type: 'focus-start', minutes: pomodoro.remainingMin(Date.now()) });
+    if (__PET_BUILD__ > settings.lastBuild) {
+      if (settings.lastBuild > 0) queueNotice(`✨ Me actualicé a la versión ${__PET_VERSION__}.`);
+      updateSettings({ lastBuild: __PET_BUILD__ });
+    }
   });
 
   ipcMain.on('pet:set-interactive', (event, on: unknown) => {

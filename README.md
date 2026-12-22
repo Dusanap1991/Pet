@@ -92,6 +92,12 @@ Para Windows y macOS.
 - **Órdenes y entrenamiento**: en el menú "Órdenes" le pides que se siente, se eche,
   se quede quieto, gire o ladre. Al principio no siempre obedece; cada orden cumplida
   suma y, si le das un premio justo después, aprende más rápido (de Cachorro a Experto).
+  Al subir de nivel aprende trucos: sacudirse, bostezar, la reverencia y hacerse el
+  dormido. Si está su amigo, a veces lo imita.
+- **Posponer recordatorios**: cuando suena uno, lo primero del menú es posponerlo 5
+  minutos, 15 minutos o 1 hora.
+- **Agua cuando tú quieras**: anota un vaso desde el menú o con el "+" de "Mi día", sin
+  esperar el aviso.
 - **Lluvia de premios**: durante 20 segundos caen galletas; atrápalas con el perro y
   bate tu récord.
 - **Calculadora en la nota rápida**: escribe "12*8", "15% de 2300" o "cuánto es 3^4"
@@ -149,6 +155,10 @@ Una vez instalada, la app se actualiza sola: al abrir (y cada 6 horas) consulta 
 última release del repo, baja el código nuevo y avisa. Se aplica al reiniciar,
 desde el menú de la bandeja ("Reiniciar para actualizar"). No reinstala nada: solo
 cambia el código del perro, por eso funciona aunque la app no esté firmada.
+
+Si te levantas y nadie usa el equipo por 10 minutos, se reinicia solo para estrenar la
+versión nueva (nunca durante un foco, con una ventana suya abierta, escondido o en
+"No molestar") y al volver te lo cuenta.
 
 Baja solo lo que cambió: cada release publica la huella de cada archivo
 (`latest.json`) y los archivos sueltos (`<huella>.bin`); lo que ya está en el
@@ -209,6 +219,10 @@ El estilo 3D (`src/renderer/dog3d/`) usa Three.js y las mismas poses: cada
 cuadro rehace el cuerpo, el cuello, las patas, el hocico y la cola como tubos con
 volumen a partir de los puntos clave, así que todas las animaciones sirven en
 los dos estilos.
+
+El estilo realista encadena los videos sin saltos (`src/renderer/dogvideo.ts`): parte,
+frena, gira, se sienta y se echa con tramos filmados, y entra a cada video por el cuadro
+cuya pose más se parece a la que se ve (`scripts/clips/transitions.py` lo calcula).
 
 La ventana del perro se compila en módulos separados: el código principal
 (`renderer.js`, ~70 KB) arranca primero; Three.js solo se carga si eliges el

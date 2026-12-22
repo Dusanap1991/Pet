@@ -1,3 +1,4 @@
+import type { DogCommand } from '../../shared/types';
 import type { BallTarget } from '../ball';
 import type { Fx } from '../fx';
 import type { View3D } from '../dog3d/dog3d';
@@ -1092,7 +1093,7 @@ export class Dog {
    * Una orden. Obedece con probabilidad `chance` (sube con el entrenamiento).
    * Devuelve si obedeció.
    */
-  command(cmd: 'sit' | 'lie' | 'spin' | 'bark' | 'stay', chance: number): boolean {
+  command(cmd: DogCommand, chance: number): boolean {
     if (['drag', 'fall', 'land', 'eat', 'pickup'].includes(this.state)) return false;
     const w = this.world;
     if (w.cursorKnown) this.facing = w.cursorX >= this.x ? 1 : -1;
@@ -1111,6 +1112,10 @@ export class Dog {
       case 'lie': this.enter('lie', 14); break;
       case 'spin': this.enter('spin', 1.8); break;
       case 'bark': this.enter('bark', 1.4); break;
+      case 'shake': this.enter('shake', 1.4); break;
+      case 'yawn': this.enter('yawn', 2.4); break;
+      case 'bow': this.enter('stretch', 2.3); break;
+      case 'sleep': this.enter('sleep', 12); break;
       case 'stay':
         this.stayT = 12;
         this.enter('sit', 12);

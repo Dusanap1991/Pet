@@ -556,7 +556,11 @@ export class DogVideo {
     if (pose !== wantPose) {
       if (wantPose === 'stand' && pose === 'lie') return [{ clip: 'pararse', rate, pose: 'stand' }];
       if (wantPose === 'stand' && pose === 'sit') return [{ clip: 'levantarse', rate, pose: 'stand' }];
-      if (wantPose === 'lie' && (pose === 'stand' || pose === 'sit')) return [{ clip: 'echarse', rate: LIE_RATE, pose: 'lie' }];
+      // Estaba de frente (sentado mirándote o recién caído): gira hacia su lado al pararse.
+      if (wantPose === 'stand' && pose === 'front' && this.current === 'frente') {
+        return [{ clip: 'girar', rate: TURN_RATE, from: TURN_FRONT + 1, pose: 'stand' }];
+      }
+      if (wantPose === 'lie') return [{ clip: 'echarse', rate: LIE_RATE, pose: 'lie' }];
       if (wantPose === 'sit' && pose === 'lie') {
         // Se incorpora solo hasta quedar sentado: el mismo punto por el que se echa desde sentado.
         const sat = LINKS?.enter['sentado>echarse']?.f[0] ?? 35;
