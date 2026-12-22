@@ -39,15 +39,21 @@ De los mismos videos salen además `arrancar` y `frenar` (antes y después del t
 caminar) y `girar` (del bostezo: pasa de frente a perfil; al revés y espejado da la media
 vuelta completa).
 
-**Después de procesar cualquier clip** hay que recalcular cómo se encadenan:
+De los videos de siempre salen también `mirar`, `mirarSentado`, `mirarEchado` (gira la
+cabeza hacia ti), `ladear` (la cabeza, sentado de frente) y `atrapar` (un bocado del suelo).
+
+**Para procesar** (varios a la vez, según los núcleos del equipo):
 
 ```
-python3 scripts/clips/transitions.py
+sh scripts/clips/all.sh            # todos
+sh scripts/clips/all.sh caminar    # solo algunos
 ```
 
-(`npm test` avisa si se olvida.)
+Al final recalcula cómo se encadenan (`transitions.py`) y revisa cuadro por cuadro que no
+haya agujeros, partes transparentes ni cortes (`check.py`). El recorte del fondo está en
+`matte.py`. Los clips tranquilos usan `"pingpong": true`: van y vuelven, sin unión visible.
 
-Los que faltan: rascarse la oreja y ladear la cabeza (cuando le hablas).
+Los que faltan: rascarse la oreja.
 
 Si un video nuevo sale con el perro más cerca o más lejos que en los demás, se
 corrige con `zoom` en clips.json (por ejemplo 0.94 = 6 % más chico).

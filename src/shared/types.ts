@@ -4,7 +4,7 @@ export type PetSize = 's' | 'm' | 'l';
 export type Coat = 'red' | 'blacktan' | 'chocolate' | 'cream' | 'dapple';
 export type Outfit = 'santa' | 'witch' | 'scarf' | null;
 export type DogStyle = '2d' | '3d' | 'photo';
-export type DogCommand = 'sit' | 'lie' | 'spin' | 'bark' | 'stay' | 'shake' | 'yawn' | 'bow' | 'sleep';
+export type DogCommand = 'sit' | 'lie' | 'spin' | 'bark' | 'stay' | 'shake' | 'yawn' | 'bow' | 'sleep' | 'look' | 'tilt';
 export type Ambient = 'off' | 'rain' | 'waves' | 'brown';
 
 /** Mensajes que el proceso principal le manda al perro. */

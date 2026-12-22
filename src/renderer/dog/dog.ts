@@ -29,7 +29,7 @@ export interface TreatTarget {
   /** Cuánto demora en comérselo (el plato de comida dura más que un premio). */
   eatTime?: number;
   /** Avance mientras come (0 a 1): el plato se va vaciando. */
-  progress?(p: number): void;
+  progress?(p: number, mouthX: number, mouthY: number): void;
   /** Quién se lo está comiendo (con dos perros, el otro no va). */
   claimedBy?: object | null;
 }
@@ -37,7 +37,7 @@ export interface TreatTarget {
 export interface DogHooks {
   say(text: string, ms?: number): void;
   /** El premio más cercano que ya está en el suelo y que nadie se está comiendo. */
-  nearestTreat(x: number, by: object): TreatTarget | null;
+  nearestTreat(x: number, by: { facing: 1 | -1; scale: number }): TreatTarget | null;
   eatTreat(t: TreatTarget): void;
   ball(): BallTarget | null;
   /** El perro agarra la pelota con la boca (o la mueve mientras la lleva). */
@@ -163,8 +163,16 @@ export class Dog {
   photoHang: (() => number | null) | null = null;
   /** Estilo realista: ¿el video está frenando el paseo? */
   photoStop: (() => 'no' | 'braking' | 'done') | null = null;
+  /** Estilo realista: ¿todavía está girando o parándose? */
+  photoBusy: (() => boolean) | null = null;
+  private waitT = 0;
   /** Mientras sea > 0 y esté sentado, te mira de frente (cumpliendo una orden). */
   private faceUserT = 0;
+  /** El mouse está encima (lo avisa la ventana). */
+  hovering = false;
+  private hoverT = 0;
+  private lookT = 0;
+  private lookCool = 0;
   /** Giro hacia la cámara cuando está tranquilo (solo 3D): se ve de tres cuartos. */
   private turn = 0;
   /** Lo soltaron estando de frente: cae y aterriza sentado mirando hacia afuera. */
@@ -238,6 +246,9 @@ export class Dog {
       landFront: this.state === 'land' && this.frontFall,
       faceUser: this.faceUserT > 0 && this.posture === 'sit',
       sway: this.rot,
+      looking: this.lookT > 0 && ['idle', 'sit', 'lie', 'alert', 'happy'].includes(this.state),
+      hovering: this.hovering,
+      floor: this.world.floorY - this.y,
       remaining: this.state === 'walk' ? Math.abs(this.targetX - this.x) / this.scale : null,
     };
   }
@@ -479,6 +490,8 @@ export class Dog {
     if (this.state === 'drag' || this.state === 'fall' || this.state === 'land' || this.state === 'eat') return;
     if (['run', 'alert', 'bow', 'chase', 'fetch', 'pickup', 'carry', 'spin'].includes(this.state)) return;
     this.enter('happy', 1.9);
+    // Sentado o echado, te mira mientras lo acaricias.
+    if (this.posture !== 'stand') this.lookT = 1.9;
     this.spawnHeart();
   }
 
@@ -583,6 +596,7 @@ export class Dog {
     this.stateT += dt;
     this.movingT = Math.max(0, this.movingT - dt);
     this.faceUserT = Math.max(0, this.faceUserT - dt);
+    this.updateLook(dt);
 
     this.trackCursor(dt, world);
     this.think(dt);
@@ -627,8 +641,9 @@ export class Dog {
     this.hang += (hangTarget - this.hang) * (1 - Math.exp(-(this.state === 'drag' ? 9 : 16) * dt));
     const lift = (world.floorY - this.y) / this.scale;
     if (this.state !== 'drag') this.frontOn = false;
-    else if (lift > FRONT_ON) this.frontOn = true;
-    else if (lift < FRONT_OFF) this.frontOn = false;
+    // En video cuelga de tu mano apenas lo levantas; dibujado, desde más arriba.
+    else if (lift > (this.photo ? 8 : FRONT_ON)) this.frontOn = true;
+    else if (lift < (this.photo ? 2 : FRONT_OFF)) this.frontOn = false;
     if (this.state !== 'fall' && this.state !== 'land') this.frontFall = false;
     const ease = (rate: number): number => 1 - Math.exp(-rate * dt);
     this.front += ((this.frontOn || this.frontFall ? 1 : 0) - this.front) * ease(this.style3d ? 7 : 14);
@@ -642,6 +657,40 @@ export class Dog {
     this.squash += this.squashV * dt;
 
     this.buildRenderPose();
+  }
+
+  /** Con el mouse encima, deja lo que hacía y te mira (en vez de darse vuelta). */
+  private updateLook(dt: number): void {
+    const s = this.state;
+    this.hoverT = this.hovering ? this.hoverT + dt : 0;
+    this.lookCool = Math.max(0, this.lookCool - dt);
+    const calm = s === 'idle' || s === 'sit' || s === 'lie' || s === 'walk' || s === 'sniff';
+    if (this.hoverT > 0.2 && this.lookT <= 0 && this.lookCool <= 0 && calm && !this.awayMode) {
+      if (s === 'walk' || s === 'sniff') this.enter('idle', 3);
+      this.lookT = 2.6;
+      this.lookCool = 7;
+    }
+    if (this.lookT > 0) {
+      this.lookT -= dt * (this.hovering ? 0.45 : 1);
+      // Mientras te mira no se va a otra cosa.
+      if (calm) this.stateDur = Math.max(this.stateDur, this.stateT + 0.4);
+    }
+  }
+
+  /** Antes de comer o agarrar algo, espera a terminar de girar (si no, comería mirando a otro lado). */
+  private settle(dt: number): void {
+    if (this.photo && this.stateT < 0.12 && this.waitT < 1.6 && this.photoBusy?.()) {
+      this.stateT = 0;
+      this.waitT += dt;
+    } else if (this.stateT > 0.12) {
+      this.waitT = 0;
+    }
+  }
+
+  /** ¿Lo tiene justo delante del hocico? No hace falta retroceder para acomodarse. */
+  private withinBite(x: number, reach: number): boolean {
+    const ahead = (x - this.x) * this.facing;
+    return this.photo && ahead > reach * 0.55 && ahead < reach * 1.05;
   }
 
   private think(dt: number): void {
@@ -732,7 +781,7 @@ export class Dog {
         this.targetX = treat.x - side * reach;
         const [lo, hi] = this.bounds();
         if (this.targetX < lo || this.targetX > hi) this.targetX = treat.x + side * reach;
-        if (this.moveToward(dt, 175)) {
+        if (this.withinBite(treat.x, reach) || this.moveToward(dt, 175)) {
           this.facing = treat.x >= this.x ? 1 : -1;
           treat.claimedBy = this;
           this.enter('eat', treat.eatTime ?? 1.9);
@@ -741,22 +790,26 @@ export class Dog {
       }
 
       case 'eat': {
+        this.settle(dt);
         const treat = this.goalTreat;
-        if (treat?.progress && !this.ate) treat.progress(Math.min(1, this.stateT / this.stateDur));
+        if (treat?.progress && !this.ate) {
+          const at = this.mouthOffset();
+          treat.progress(Math.min(1, this.stateT / this.stateDur), this.x + at.x, this.y + at.y);
+        }
         this.fxTimer -= dt;
-        if (!this.ate && this.fxTimer <= 0 && this.stateT > 0.25) {
+        if (!this.ate && this.fxTimer <= 0 && this.stateT > this.stateDur * 0.27) {
           const m = this.mouthOffset();
           this.fx.crumb(m.x, m.y, this.scale);
           this.fxTimer = 0.09;
         }
-        if (!this.ate && this.stateT >= this.stateDur * (treat?.eatTime ? 0.97 : 0.6)) {
+        if (!this.ate && this.stateT >= this.stateDur * ((treat?.eatTime ?? 0) > 3 ? 0.97 : 0.6)) {
           this.ate = true;
           if (treat) this.hooks.eatTreat(treat);
           this.goalTreat = null;
         }
         if (this.stateT >= this.stateDur) {
           // Comida al paso (lluvia de premios): sigue de inmediato con el siguiente.
-          if (this.stateDur < 1) this.enter('idle', 0.1);
+          if (this.stateDur < 1.3) this.enter('idle', 0.05);
           else {
             this.enter('happy', 1.6);
             this.spawnHeart();
@@ -778,11 +831,12 @@ export class Dog {
         if (this.targetX < lo || this.targetX > hi) this.targetX = ball.x + side * reach;
         const arrived = this.moveToward(dt, 190);
         this.facing = ball.x >= this.x ? 1 : -1;
-        if (arrived && ball.grabbable) this.enter('pickup', 0.35);
+        if (arrived && ball.grabbable) this.enter('pickup', this.photo ? 0.8 : 0.35);
         break;
       }
 
       case 'pickup': {
+        this.settle(dt);
         const ball = this.hooks.ball();
         if (!ball || ball.holder === 'user') {
           this.enter('idle', 1);
@@ -1025,6 +1079,11 @@ export class Dog {
     const treat = this.hooks.nearestTreat(this.x, this);
     if (!treat) return false;
     this.goalTreat = treat;
+    // En la lluvia de premios no pierde tiempo: de uno al siguiente.
+    if ((treat.eatTime ?? 9) < 1.3) {
+      this.enter('run');
+      return true;
+    }
     this.enter('alert', 0.5);
     this.facing = treat.x >= this.x ? 1 : -1;
     const h = this.headOffset();
@@ -1101,7 +1160,8 @@ export class Dog {
     this.comeX = null;
     if (Math.random() > chance) {
       // No entendió: te mira con la cabeza ladeada.
-      this.enter('alert', 1.2);
+      this.enter('alert', 1.9);
+      this.lookT = 1.9;
       return false;
     }
     switch (cmd) {
@@ -1112,6 +1172,16 @@ export class Dog {
       case 'lie': this.enter('lie', 14); break;
       case 'spin': this.enter('spin', 1.8); break;
       case 'bark': this.enter('bark', 1.4); break;
+      case 'look':
+        if (this.posture !== 'sit' && this.posture !== 'lie') this.enter('idle', 3.5);
+        this.lookT = 2.4;
+        break;
+      case 'tilt':
+        // Se sienta de frente y ladea la cabeza.
+        this.enter('sit', 7);
+        this.faceUserT = 7;
+        this.lookT = 5;
+        break;
       case 'shake': this.enter('shake', 1.4); break;
       case 'yawn': this.enter('yawn', 2.4); break;
       case 'bow': this.enter('stretch', 2.3); break;
@@ -1187,9 +1257,10 @@ export class Dog {
     if (!w.cursorKnown) return;
     const dx = (w.cursorX - this.x) * this.facing;
     const near = Math.hypot(w.cursorX - this.x, w.cursorY - this.y) < 420 * this.scale;
-    if (near && dx < -50 * this.scale) {
+    // Solo si de verdad estás detrás (no encima) y te quedas ahí.
+    if (near && !this.hovering && this.lookT <= 0 && dx < -130 * this.scale) {
       this.lookBehindT += dt;
-      if (this.lookBehindT > 0.7) {
+      if (this.lookBehindT > 1.2) {
         this.facing = this.facing === 1 ? -1 : 1;
         this.lookBehindT = 0;
       }

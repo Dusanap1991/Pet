@@ -156,7 +156,10 @@ function hooksFor(isFriend: boolean): (v: DogView) => DogHooks {
       const kind = treats.kindOf(t);
       const fromRain = treats.isRain(t);
       treats.remove(t);
-      if (fromRain && rain) rain.score++;
+      if (fromRain && rain) {
+        rain.score++;
+        pop(t.x, world.floorY - 70 * v.dog.scale, `+${rain.score}`);
+      }
       else if (!fromRain) onAte(kind, isFriend ? v : null);
     },
     // Esconder premios y la pelota son juegos con tu perro; el amigo lo acompaña.
@@ -391,7 +394,18 @@ function onAte(kind: TreatKind | 'meal', by: DogView | null = null): void {
   }
 }
 
-/** Lluvia de premios: caen galletas al azar y el perro atrapa todas las que puede. */
+/** Un texto que sube y se desvanece. */
+function pop(x: number, y: number, text: string): void {
+  const el = document.createElement('div');
+  el.className = 'pop';
+  el.textContent = text;
+  el.style.left = `${Math.round(x - 12)}px`;
+  el.style.top = `${Math.round(y)}px`;
+  el.addEventListener('animationend', () => el.remove());
+  stage.appendChild(el);
+}
+
+/** Lluvia de premios: caen galletas cerca del perro y atrapa todas las que puede. */
 let rain: { score: number; timer: number; endsAt: number } | null = null;
 function startTreatRain(seconds: number): void {
   if (rain) return;
@@ -401,12 +415,16 @@ function startTreatRain(seconds: number): void {
     if (!rain) return;
     if (performance.now() > rain.endsAt) {
       // Espera a que caigan los últimos y da el resultado.
-      window.setTimeout(finishTreatRain, 4500);
+      window.setTimeout(finishTreatRain, 7000);
       return;
     }
     const margin = 70 * scale;
-    treats.spawn(margin + Math.random() * (world.width - 2 * margin), scale, 'cookie', true);
-    rain.timer = window.setTimeout(drop, 700 + Math.random() * 700);
+    // Cerca del perro, a un lado y al otro: que tenga que correr, pero que alcance.
+    const reach = 330 * scale;
+    const x = dog.x + (Math.random() < 0.5 ? -1 : 1) * (90 * scale + Math.random() * reach);
+    const kinds: TreatKind[] = ['cookie', 'cookie', 'bone', 'sausage'];
+    treats.spawn(Math.max(margin, Math.min(world.width - margin, x)), scale, kinds[Math.floor(Math.random() * kinds.length)], true);
+    rain.timer = window.setTimeout(drop, 1000 + Math.random() * 900);
   };
   drop();
 }
@@ -602,6 +620,8 @@ function updateInteractivity(dt: number): void {
   const under = world.cursorKnown ? viewAt(world.cursorX, world.cursorY) : null;
   const overBall = world.cursorKnown && !!ball && ball.hitTest(world.cursorX, world.cursorY);
   const over = !!under || overBall;
+  dog.hovering = under === mainView && !pressing;
+  if (friend) friend.dog.hovering = under === friend.view && !pressing;
   const want = pressing || holdingBall || over;
   if (want !== interactive) {
     interactive = want;

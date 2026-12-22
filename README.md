@@ -98,6 +98,8 @@ Para Windows y macOS.
   minutos, 15 minutos o 1 hora.
 - **Agua cuando tú quieras**: anota un vaso desde el menú o con el "+" de "Mi día", sin
   esperar el aviso.
+- **Te mira**: si dejas el mouse encima, deja lo que hace y te mira a los ojos (parado,
+  sentado o echado) mientras sigas ahí. También puedes pedirle "Mírame" o "Ladea la cabeza".
 - **Lluvia de premios**: durante 20 segundos caen galletas; atrápalas con el perro y
   bate tu récord.
 - **Calculadora en la nota rápida**: escribe "12*8", "15% de 2300" o "cuánto es 3^4"
@@ -150,6 +152,11 @@ Los instaladores no están firmados, así que el sistema avisa la primera vez:
   seguridad → "Abrir de todos modos".
 
 ## Actualizaciones
+
+La actualización es una sola para Windows y Mac, y se publica apenas pasan las pruebas.
+Los instaladores de cada sistema se agregan a la misma publicación cuando están listos.
+En Windows también se renueva el ícono de los accesos directos; en Mac, el ícono de la
+app cambia al instalar el .dmg nuevo.
 
 Una vez instalada, la app se actualiza sola: al abrir (y cada 6 horas) consulta la
 última release del repo, baja el código nuevo y avisa. Se aplica al reiniciar,

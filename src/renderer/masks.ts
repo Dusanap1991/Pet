@@ -24,6 +24,11 @@ import pararse from '../../assets/dog/pararse.mask.json';
 import arrancar from '../../assets/dog/arrancar.mask.json';
 import frenar from '../../assets/dog/frenar.mask.json';
 import girar from '../../assets/dog/girar.mask.json';
+import mirar from '../../assets/dog/mirar.mask.json';
+import mirarSentado from '../../assets/dog/mirarSentado.mask.json';
+import mirarEchado from '../../assets/dog/mirarEchado.mask.json';
+import ladear from '../../assets/dog/ladear.mask.json';
+import atrapar from '../../assets/dog/atrapar.mask.json';
 import transitions from '../../assets/dog/transitions.json';
 import type manifest from '../../assets/dog/manifest.json';
 
@@ -48,7 +53,7 @@ export type MaskTable = Record<keyof typeof manifest.clips, Mask>;
 export const MASKS: MaskTable = {
   quieto, caminar, correr, sentarse, sentado, levantarse, echado, dormir, olfatear, comer, feliz, ladrar,
   colgando, frente, bostezar, estirarse, sacudirse, echarse, pararse,
-  arrancar, frenar, girar,
+  arrancar, frenar, girar, mirar, mirarSentado, mirarEchado, ladear, atrapar,
 };
 
 /** Cómo encadenar los videos (ver scripts/clips/transitions.py). */
@@ -57,5 +62,7 @@ export interface Transitions {
   step: number;
   enter: Record<string, { f: number[]; d: string }>;
   stops: number[][];
+  /** Punta del hocico en los videos con la cabeza abajo. */
+  mouth: Record<string, number[][]>;
 }
 export const TRANSITIONS: Transitions = transitions;

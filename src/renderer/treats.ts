@@ -114,6 +114,18 @@ class Treat extends Item {
     this.el.style.width = `${this.w}px`;
     this.y = -60;
   }
+
+  /** Dónde se ve mientras se lo come: en la boca, cada vez más chico. */
+  bite: { x: number; y: number; scale: number } | null = null;
+
+  /** Baja la cabeza, lo agarra y se lo come en tres mordiscos. */
+  progress(p: number, mouthX: number, mouthY: number): void {
+    if (p < 0.24) return;
+    const grab = Math.min(1, (p - 0.24) / 0.08);
+    const left = p < 0.34 ? 1 : p < 0.43 ? 0.72 : p < 0.52 ? 0.42 : 0;
+    const fromX = this.x, fromY = this.y + this.h / 2;
+    this.bite = { x: fromX + (mouthX - fromX) * grab, y: fromY + (mouthY - fromY) * grab, scale: left };
+  }
 }
 
 /** Plato de comida: el perro come varios segundos y el plato se va vaciando. */
@@ -156,6 +168,9 @@ class Bowl extends Item {
   }
 }
 
+/** Cuánto espera en el suelo un premio de la lluvia. */
+const RAIN_STAY_MS = 9000;
+
 /** Premios que caen, el plato de comida y los premios escondidos. */
 export class Treats {
   private list: Item[] = [];
@@ -171,7 +186,7 @@ export class Treats {
     const t = new Treat(x, kind, scale, this.parent);
     if (rain) {
       t.rain = true;
-      t.eatTime = 0.55;
+      t.eatTime = 1.05;
     }
     this.list.push(t);
   }
@@ -213,10 +228,11 @@ export class Treats {
   update(dt: number, floorY: number): void {
     const now = performance.now();
     for (const t of [...this.list]) {
-      // Premios de la lluvia que nadie agarró: se esfuman a los 4 segundos.
-      if (t instanceof Treat && t.rain && t.landed) {
+      // Premios de la lluvia que nadie agarró: parpadean y se van.
+      if (t instanceof Treat && t.rain && t.landed && !t.claimedBy) {
         t.landedAt ||= now;
-        if (now - t.landedAt > 4000) {
+        t.el.classList.toggle('blink', now - t.landedAt > RAIN_STAY_MS - 2000);
+        if (now - t.landedAt > RAIN_STAY_MS) {
           t.el.classList.add('leave-fast');
           setTimeout(() => this.remove(t), 300);
           t.rain = false;
@@ -246,24 +262,29 @@ export class Treats {
       } else {
         t.y = ground;
       }
-      t.el.style.transform = `translate(${Math.round(t.x - t.w / 2)}px, ${Math.round(t.y)}px)`;
+      const bite = t instanceof Treat && t.claimedBy ? t.bite : null;
+      t.el.style.transform = bite
+        ? `translate(${bite.x - t.w / 2}px, ${bite.y - t.h / 2}px) scale(${bite.scale})`
+        : `translate(${Math.round(t.x - t.w / 2)}px, ${Math.round(t.y)}px)`;
       // Sombra en el suelo: más chica y tenue mientras el premio va en el aire.
       const air = Math.min(1, Math.max(0, (ground - t.y) / 160));
       const sw = t.w * (1.05 - 0.45 * air);
       t.shadow.style.width = `${sw}px`;
       t.shadow.style.height = `${Math.max(4, t.h * 0.32)}px`;
-      t.shadow.style.opacity = String(0.55 * (1 - air));
+      t.shadow.style.opacity = String(bite ? 0 : 0.55 * (1 - air));
       t.shadow.style.transform = `translate(${Math.round(t.x - sw / 2)}px, ${Math.round(floorY - t.h * 0.16)}px)`;
     }
   }
 
-  nearest(x: number, by?: object): TreatTarget | null {
+  nearest(x: number, by?: { facing: 1 | -1; scale: number }): TreatTarget | null {
     let best: Item | null = null;
+    // Darse vuelta toma tiempo: lo que queda atrás cuenta como si estuviera más lejos.
+    const cost = (t: Item): number => Math.abs(t.x - x) + (by && (t.x - x) * by.facing < 0 ? 130 * by.scale : 0);
     for (const t of this.list) {
       if (t.hidden || !t.landed || (t instanceof Bowl && (t as Bowl).shouldRemove(Infinity))) continue;
       if (t.claimedBy && t.claimedBy !== by) continue;
       if (t instanceof Bowl && t.eatTime === undefined) continue;
-      if (!best || Math.abs(t.x - x) < Math.abs(best.x - x)) best = t;
+      if (!best || cost(t) < cost(best)) best = t;
     }
     return best;
   }

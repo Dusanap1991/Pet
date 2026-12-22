@@ -46,7 +46,8 @@
       "end": 10,
       "kind": "loop",
       "minLen": 4,
-      "maxLen": 9.5
+      "maxLen": 9.5,
+      "pingpong": true
     },
     "levantarse": {
       "src": "media/clips/04-sentarse.mp4",
@@ -61,7 +62,9 @@
       "end": 10,
       "kind": "loop",
       "minLen": 4,
-      "maxLen": 9.5
+      "maxLen": 9.5,
+      "pingpong": true,
+      "gaps": true
     },
     "dormir": {
       "src": "media/clips/08-dormir.mp4",
@@ -93,7 +96,8 @@
       "end": 20,
       "kind": "loop",
       "minLen": 3,
-      "maxLen": 8.5
+      "maxLen": 8.5,
+      "pingpong": true
     },
     "ladrar": {
       "src": "media/clips/12-ladrar.mp4",
@@ -101,17 +105,19 @@
       "end": 30,
       "kind": "loop",
       "minLen": 2.5,
-      "maxLen": 6.5
+      "maxLen": 6.5,
+      "pingpong": true
     },
     "colgando": {
       "src": "media/clips/16-colgando.mp4",
-      "start": 0,
-      "end": 10,
+      "start": 4.6,
+      "end": 8.4,
       "kind": "loop",
       "removeHand": true,
-      "minLen": 2,
-      "maxLen": 6,
-      "zoom": 0.94
+      "minLen": 3.4,
+      "maxLen": 3.7,
+      "zoom": 0.94,
+      "pingpong": true
     },
     "frente": {
       "src": "media/clips/17-sentado-frente.mp4",
@@ -165,6 +171,37 @@
       "frontal": 20.6,
       "kind": "turn",
       "zoom": 0.94
+    },
+    "mirar": {
+      "src": "media/clips/01-quieto.mp4",
+      "start": 0.8,
+      "end": 2.6,
+      "kind": "once"
+    },
+    "mirarSentado": {
+      "src": "media/clips/05-sentado.mp4",
+      "start": 0.8,
+      "end": 2.65,
+      "kind": "once"
+    },
+    "mirarEchado": {
+      "src": "media/clips/07-echado.mp4",
+      "start": 0.8,
+      "end": 2.65,
+      "kind": "once"
+    },
+    "ladear": {
+      "src": "media/clips/17-sentado-frente.mp4",
+      "start": 11.9,
+      "end": 13.7,
+      "kind": "once",
+      "zoom": 0.94
+    },
+    "atrapar": {
+      "src": "media/clips/10-comer.mp4",
+      "start": 1.25,
+      "end": 3.35,
+      "kind": "once"
     }
   }
 }

@@ -79,6 +79,12 @@ export interface VideoView {
   sway: number;
   /** Paseando: cuánto le falta para llegar (unidades del dibujo), para frenar a tiempo. null = no frena con calma. */
   remaining: number | null;
+  /** Te está mirando (le dejaste el mouse encima, lo acariciaste o no entendió). */
+  looking: boolean;
+  /** El mouse sigue encima: sostiene la mirada. */
+  hovering: boolean;
+  /** Cuánto le falta para tocar el suelo (px). */
+  floor: number;
 }
 
 /** Un paso de la cola: qué video, desde y hasta qué cuadro. */
@@ -103,20 +109,24 @@ interface Step {
 const WALK: DogState[] = ['walk', 'carry'];
 /** Con la nariz en el suelo: olfatear, comer, recoger la pelota. */
 const NOSE_DOWN: DogState[] = ['sniff', 'pickup', 'search'];
-/** Velocidad de algunos videos que se ven una vez (comer dura más que la animación del perro). */
-const RATE: Partial<Record<ClipName, number>> = { comer: 1.3 };
+/** Velocidad de algunos videos: trota un poco más rápido que en el original, se ve con más ganas. */
+const RATE: Partial<Record<ClipName, number>> = { correr: 1.45 };
 /** Siempre cargados (los más usados); el resto se carga al necesitarlo. */
 const ALWAYS_LOADED: ClipName[] = ['quieto', 'caminar'];
 const UNLOAD_AFTER_MS = 120_000;
 /** Si un video tarda en cargar, se cambia igual pasado este tiempo. */
 const LOAD_WAIT_MS = 1500;
 /** Videos de frente: no se reflejan al darse vuelta (se verían iguales). */
-const FRONT_CLIPS = new Set<ClipName>(['colgando', 'frente']);
+const FRONT_CLIPS = new Set<ClipName>(['colgando', 'frente', 'ladear']);
+/** Miradas: hasta qué cuadros está de frente (ahí se demora mientras el mouse siga encima). */
+const LOOKS: Partial<Record<ClipName, [number, number]>> = { mirar: [17, 27], mirarSentado: [17, 27], mirarEchado: [17, 27], ladear: [14, 26] };
+const HOLD_RATE = 0.3;
+
 /** Fundido entre videos: corto si las poses calzan, más largo si no. */
 const FADE_MIN_MS = 60;
 const FADE_PER_DIFF_MS = 15;
 /** De pie y quieto: desde aquí se parte a caminar con el video de partida. */
-const STANDING = new Set<ClipName>(['quieto', 'feliz', 'ladrar', 'sacudirse', 'estirarse', 'frenar', 'comer']);
+const STANDING = new Set<ClipName>(['quieto', 'feliz', 'ladrar', 'sacudirse', 'estirarse', 'frenar', 'comer', 'mirar', 'atrapar']);
 
 type Pose = 'stand' | 'sit' | 'lie' | 'front';
 const RUN: DogState[] = ['run', 'fetch', 'chase'];
@@ -141,6 +151,11 @@ export class DogVideo {
   /** Video anterior, desvaneciéndose bajo el actual. */
   private fading: { name: ClipName; flip: boolean; until: number } | null = null;
   private stopping = false;
+  /** Ya terminó esta mirada: no la repite hasta la próxima. */
+  private looked: ClipName | null = null;
+  /** Recién levantado: 0 = donde lo agarraste, 1 = colgando de tu cursor. */
+  private hang = 0;
+  private hangAt = 0;
   /** El video que corresponde a lo que hace el perro (puede estar esperando una transición). */
   private want: ClipName = 'quieto';
   /** Desde cuándo el perro espera quieto a que termine una transición para caminar. */
@@ -293,7 +308,7 @@ export class DogVideo {
     if (!name || !m) return null;
     const f = this.frameOf(name);
     const [hx, hy] = m.head[f];
-    const [nx, ny] = m.nose[f];
+    const [nx, ny] = LINKS?.mouth[name]?.[f] ?? m.nose[f];
     return { head: this.toScreen(hx, hy), nose: this.toScreen(nx, ny) };
   }
 
@@ -348,13 +363,18 @@ export class DogVideo {
     this.waitingSince = 0;
     if (v.ended) return 0;
     const px = MASKS?.[name].ground?.[this.frameOf(name)] ?? manifest.clips[name].groundSpeed;
-    return px === null ? null : ((px * DOG_LENGTH_UNITS) / manifest.dogLengthPx) * manifest.clips[name].zoom;
+    return px === null ? null : ((px * v.playbackRate * DOG_LENGTH_UNITS) / manifest.dogLengthPx) * manifest.clips[name].zoom;
   }
 
   /** ¿Está frenando al caminar? 'done' = ya se detuvo. */
   stopState(): 'no' | 'braking' | 'done' {
     if (!this.stopping) return 'no';
     return this.current === 'frenar' && this.videos.get('frenar')!.ended ? 'done' : 'braking';
+  }
+
+  /** ¿Está en medio de un giro o de pararse, o todavía mira para otro lado? */
+  busy(facing: 1 | -1): boolean {
+    return this.visible && !!this.shownFacing && (this.queue.length > 0 || this.shownFacing !== facing);
   }
 
   /** Cuánto avanza todavía si empieza a frenar desde el cuadro `from` (unidades del dibujo). */
@@ -391,10 +411,24 @@ export class DogVideo {
   }
 
   private target(view: VideoView): ClipName {
+    const base = this.baseTarget(view);
+    if (!view.looking) {
+      this.looked = null;
+      return base;
+    }
+    const look: Partial<Record<ClipName, ClipName>> = { quieto: 'mirar', feliz: 'mirar', sentado: 'mirarSentado', echado: 'mirarEchado', frente: 'ladear' };
+    const clip = look[base];
+    if (!clip) return base;
+    if (this.current === clip && this.videos.get(clip)!.ended) this.looked = clip;
+    return this.looked === clip ? base : clip;
+  }
+
+  private baseTarget(view: VideoView): ClipName {
     if (view.state === 'land' && view.landFront) return 'frente';
-    if (view.state === 'eat') return 'comer';
+    // Un premio se agarra de un bocado; el plato se come con calma.
+    if (view.state === 'eat') return view.stateDur > 3 ? 'comer' : 'atrapar';
     // Sin avanzar (llegó a la pelota, el láser está quieto…), nada de patas andando en el lugar.
-    if (NOSE_DOWN.includes(view.state)) return view.moving ? 'olfatear' : 'comer';
+    if (NOSE_DOWN.includes(view.state)) return view.moving ? 'olfatear' : 'atrapar';
     if (WALK.includes(view.state)) return view.moving ? 'caminar' : 'quieto';
     // Detenido en medio del juego (el láser se quedó quieto): contento, esperando.
     if (RUN.includes(view.state)) return view.moving ? 'correr' : 'feliz';
@@ -410,7 +444,9 @@ export class DogVideo {
   }
 
   private poseOf(clip: ClipName): Pose {
-    if (clip === 'frente') return 'front';
+    if (clip === 'frente' || clip === 'ladear') return 'front';
+    if (clip === 'mirarSentado') return 'sit';
+    if (clip === 'mirarEchado') return 'lie';
     if (clip === 'sentado' || clip === 'sentarse') return 'sit';
     if (clip === 'echado' || clip === 'dormir') return 'lie';
     return 'stand';
@@ -623,9 +659,9 @@ export class DogVideo {
       if (!this.runQueue()) {
         this.queue = this.plan(want, view, now);
         if (!this.queue.length || !this.runQueue()) {
-          // Comer del plato dura más: el video va a velocidad normal para que alcance.
           // La reverencia antes de jugar es el comienzo del estiramiento, más rápido.
-          const rate = want === 'comer' && view.stateDur > 3 ? 1 : view.state === 'bow' ? 1.8 : RATE[want] ?? 1;
+          const bite = manifest.clips.atrapar.frames / manifest.clips.atrapar.fps;
+          const rate = want === 'atrapar' ? bite / Math.max(0.7, view.stateDur) : view.state === 'bow' ? 1.8 : RATE[want] ?? 1;
           // La partida termina justo donde empieza la repetición de caminar.
           const from = this.current === 'arrancar' && want === 'caminar' ? 0 : undefined;
           if (this.play(want, rate, from)) this.shownPose = this.poseOf(want);
@@ -639,6 +675,12 @@ export class DogVideo {
     const face = (step?.facing ?? (this.shownFacing || 1)) * (step?.mirror ? -1 : 1);
     const flip = face === -1 && !FRONT_CLIPS.has(name);
     this.place = this.put(name, flip, view, x, y, scale);
+    // Sostiene la mirada mientras el mouse siga encima.
+    const gaze = LOOKS[name];
+    if (gaze) {
+      const f = this.frameOf(name);
+      this.videos.get(name)!.playbackRate = view.hovering && f >= gaze[0] && f <= gaze[1] ? HOLD_RATE : 1.1;
+    }
     if (this.fading) this.put(this.fading.name, this.fading.flip, view, x, y, scale);
   }
 
@@ -651,10 +693,17 @@ export class DogVideo {
     let tilt = view.tilt;
     if (name === 'colgando' && view.state === 'drag') {
       // Cuelga de tu cursor por el pellejo (lo alto de la cabeza), con un leve vaivén.
+      // Desde donde lo agarraste pasa a quedar bajo tu mano en un instante, sin saltar; y si
+      // está cerca del suelo, las patas quedan apoyadas (no se hunde).
+      const now = performance.now();
+      if (now - this.hangAt > 200) this.hang = 0;
+      this.hang = Math.min(1, this.hang + Math.min(50, now - this.hangAt) / 170);
+      this.hangAt = now;
+      const t = this.hang * this.hang * (3 - 2 * this.hang);
       const hand = this.handPoint();
-      left = px - hand.x * k;
-      top = py - hand.y * k;
-      tilt = view.sway;
+      left += (px - hand.x * k - left) * t;
+      top += (Math.min(py - hand.y * k, y + view.floor - clip.anchorY * k) - top) * t;
+      tilt = view.sway * t;
     }
     this.videos.get(name)!.style.transform =
       `translate(${px}px, ${py}px) rotate(${tilt}rad) translate(${-px}px, ${-py}px) ` +

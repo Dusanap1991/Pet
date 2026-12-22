@@ -15,7 +15,7 @@ Para cada clip:
   4. Recorta al perro, lo achica y lo guarda como WebM VP9 con transparencia en
      assets/dog/, junto a un manifest.json con el punto de apoyo y el tamaño.
 
-Necesita ffmpeg (con libvpx-vp9), numpy y Pillow.
+Necesita ffmpeg (con libvpx-vp9), numpy, scipy, opencv-python-headless y Pillow. El recorte está en matte.py.
 """
 import fcntl
 import json
@@ -28,6 +28,8 @@ import tempfile
 import numpy as np
 from PIL import Image
 
+from matte import matte
+
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CONFIG = os.path.join(ROOT, 'scripts', 'clips', 'clips.json')
 OUT_DIR = os.path.join(ROOT, 'assets', 'dog')
@@ -37,134 +39,54 @@ WORK_W = 960
 
 
 def read_frames(src, start, end, fps):
-    """Cuadros RGB (uint8) del tramo [start, end) del video, a WORK_W de ancho."""
+    """Cuadros RGB (uint8) del tramo [start, end) del video, a su resolución original."""
     probe = subprocess.run(
         ['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', src],
         capture_output=True, text=True, check=True,
     ).stdout.strip().split(',')
     w, h = int(probe[0]), int(probe[1])
-    work_h = round(h * WORK_W / w / 2) * 2
+    # Color completo al convertir: si no, el contorno sale con dientes.
     cmd = [
         'ffmpeg', '-v', 'error', '-ss', str(start), '-to', str(end), '-i', src,
-        '-vf', f'fps={fps},scale={WORK_W}:{work_h}:flags=lanczos', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-',
+        '-vf', f'fps={fps},scale={w}:{h}:flags=lanczos+accurate_rnd+full_chroma_int+full_chroma_inp',
+        '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-',
     ]
     raw = subprocess.run(cmd, capture_output=True, check=True).stdout
-    n = len(raw) // (WORK_W * work_h * 3)
-    return np.frombuffer(raw[: n * WORK_W * work_h * 3], np.uint8).reshape(n, work_h, WORK_W, 3)
+    n = len(raw) // (w * h * 3)
+    return np.frombuffer(raw[: n * w * h * 3], np.uint8).reshape(n, h, w, 3)
 
 
-def key(frame, treadmill_top, remove_hand=False):
-    """Alfa por cuadro: fuera el verde (fondo y piso) y, bajo la cinta, lo que no sea pata."""
-    from PIL import ImageDraw, ImageFilter
-    f = frame.astype(np.float32)
-    r, g, b = f[..., 0], f[..., 1], f[..., 2]
-    h, w = frame.shape[:2]
-    k = w / 640.0
-    gdom = g - np.maximum(r, b)
-    alpha = np.clip((34.0 - gdom) / (34.0 - 8.0), 0, 1)
+def cut_out(frame, treadmill_top=None, remove_hand=False, curve=None):
+    """Recorta un cuadro a resolución completa y recién después lo achica: bordes parejos."""
+    rgb, alpha = matte(frame, treadmill_top, remove_hand, curve)
+    h = round(frame.shape[0] * WORK_W / frame.shape[1] / 2) * 2
+    small = Image.fromarray(np.dstack([rgb, alpha * 255]).round().astype(np.uint8), 'RGBA')
+    color = np.asarray(small.convert('RGB').resize((WORK_W, h), Image.LANCZOS), np.float32)
+    a = np.asarray(small.getchannel('A').resize((WORK_W, h), Image.LANCZOS), np.float32) / 255
+    return color, a
+
+
+def cut_all(src, start, end, fps, treadmill_top=None, remove_hand=False):
+    frames = read_frames(src, start, end, fps)
+    rgbs = alphas = None
+    curves = [None] * len(frames)
     if remove_hand:
-        # La mano que sostiene al perro del pellejo entra por arriba: piel (más azul que el pelo,
-        # proporcionalmente) unida al borde superior. En la app, la "mano" es tu cursor.
-        skin = ((b > 0.52 * r) & (r > 105) & (alpha > 0.3)).astype(np.uint8) * 255
-        img = Image.fromarray(skin, 'L').copy()
-        for x in np.nonzero(skin[0] > 0)[0]:
-            if img.getpixel((int(x), 0)) == 255:
-                ImageDraw.floodfill(img, (int(x), 0), 128)
-        hand = np.asarray(img) == 128
-        hand = np.asarray(Image.fromarray(hand.astype(np.uint8) * 255, 'L').filter(ImageFilter.MaxFilter(5))) > 0
-        alpha = np.where(hand, 0, alpha)
-    if treadmill_top is not None:
-        top = int(treadmill_top * h)
-        # Dónde empieza la cinta en este cuadro: la primera fila (bajo la mitad) que es gris oscura
-        # en buena parte del ancho. Así el corte calza aunque la cinta salga más arriba o más abajo.
-        mx0, mn0 = f.max(axis=2), f.min(axis=2)
-        dark = ((mx0 - mn0) < 28) & (mx0 < 95)
-        frac = dark.mean(axis=1)
-        rows_dark = np.nonzero(frac[h // 2:] > 0.35)[0]
-        if len(rows_dark):
-            top = h // 2 + int(rows_dark[0]) - int(2 * k)
-        # En la zona de la cinta solo se quedan las patas: tonos café rojizos.
-        brown = (r - np.maximum(g, b)) > 6
-        rows = np.arange(h)[:, None] >= top
-        alpha = np.where(rows & ~brown, 0, alpha)
-        # Sobre la cinta solo pueden estar las patas: fuera de lo que queda bajo el cuerpo, todo afuera.
-        above = alpha[max(0, top - int(50 * k)): top] > 0.5
-        cols = np.nonzero(above.any(axis=0))[0]
-        if len(cols):
-            x0, x1 = max(0, cols.min() - int(22 * k)), min(w, cols.max() + int(22 * k))
-            outside = np.ones(w, bool)
-            outside[x0:x1] = False
-            alpha[top:, outside] = 0
-        # Las líneas finas (el borde de la cinta) se van con una "apertura": lo que mide 1-3 px desaparece.
-        zone = slice(max(0, top - int(6 * k)), h)
-        img = Image.fromarray((alpha[zone] * 255).astype(np.uint8), 'L')
-        size = 5 if k > 1.2 else 3
-        opened = np.asarray(img.filter(ImageFilter.MinFilter(size)).filter(ImageFilter.MaxFilter(size)), np.float32) / 255
-        alpha[zone] = np.minimum(alpha[zone], opened)
-
-    # Borde suave (sin escalones).
-    a_img = Image.fromarray((alpha * 255).astype(np.uint8), 'L').filter(ImageFilter.GaussianBlur(0.6 * k))
-    alpha = np.minimum(alpha, np.asarray(a_img, np.float32) / 255 + 0.0) * 0.5 + np.asarray(a_img, np.float32) / 255 * 0.5
-
-    # Descontaminar el borde: en los pixeles semitransparentes se resta el verde del fondo que se mezcló.
-    bg_mask = alpha < 0.02
-    bg = np.median(f[bg_mask], axis=0) if bg_mask.sum() > 100 else np.array([88, 142, 96], np.float32)
-    a3 = np.clip(alpha, 0.12, 1)[..., None]
-    edge = ((alpha > 0.02) & (alpha < 0.97))[..., None]
-    fg = np.clip((f - (1 - a3) * bg) / a3, 0, 255)
-    f = np.where(edge, fg, f)
-    r, g, b = f[..., 0], f[..., 1], f[..., 2]
-    # Reflejo verde en el pelo: en el borde se elimina del todo, adentro casi.
-    limit = np.where(alpha < 0.97, np.maximum(r, b), np.maximum(r, b) * 1.03 + 3)
-    g = np.minimum(g, limit)
-    # En el pelo café en sombra (panza, entre las patas) el rebote verde da un tono oliva: se lleva el
-    # verde a la proporción normal del pelo. No toca lo gris o negro (nariz, ojos) ni lo rosado (lengua).
-    brownish = (r - b) > 25
-    g = np.where(brownish, np.minimum(g, r * 0.72 + 4), g)
-    rgb = np.stack([r, g, b], axis=-1)
-    # Retoque de color suave: un poco más de saturación y calidez (la pantalla verde apaga el colorado).
-    lum = (rgb * np.array([0.299, 0.587, 0.114], np.float32)).sum(axis=-1, keepdims=True)
-    rgb = lum + (rgb - lum) * 1.12
-    rgb = (rgb - 128) * 1.04 + 128
-    rgb[..., 0] *= 1.02
-    rgb[..., 2] *= 0.97
-    return np.clip(rgb, 0, 255), alpha
-
-
-def connected(alpha):
-    """Deja solo lo que está pegado al cuerpo del perro (relleno desde el centro del cuerpo)."""
-    from PIL import ImageDraw, ImageFilter
-    m = (alpha > 0.3).astype(np.uint8) * 255
-    ys, xs = np.nonzero(m)
-    if len(xs) == 0:
-        return alpha
-    # Semilla: el pixel del perro más cercano al centro de su masa.
-    cy, cx = ys.mean(), xs.mean()
-    k = np.argmin((ys - cy) ** 2 + (xs - cx) ** 2)
-    # .copy(): la imagen creada desde el arreglo comparte memoria de solo lectura y el relleno no se aplicaría.
-    img = Image.fromarray(m, 'L').copy()
-    ImageDraw.floodfill(img, (int(xs[k]), int(ys[k])), 128)
-    keep = (np.asarray(img) == 128).astype(np.uint8) * 255
-    # Un poco más ancho, para no comerse el borde suave del pelo.
-    keep = np.asarray(Image.fromarray(keep, 'L').filter(ImageFilter.MaxFilter(7))) > 0
-    return alpha * keep
-
-
-def clean(alpha):
-    """Quita motitas sueltas: se queda con la zona alrededor del cuerpo principal."""
-    m = alpha > 0.5
-    cols = m.sum(axis=0)
-    rows = m.sum(axis=1)
-    # Una columna cuenta si tiene algo de perro; la cola es fina (1-2 pixeles), así que basta con 1.
-    keep_c = cols > 0
-    keep_r = rows > 0
-    if not keep_c.any() or not keep_r.any():
-        return alpha
-    x0, x1 = np.argmax(keep_c), len(keep_c) - np.argmax(keep_c[::-1])
-    y0, y1 = np.argmax(keep_r), len(keep_r) - np.argmax(keep_r[::-1])
-    out = np.zeros_like(alpha)
-    out[max(0, y0 - 4): y1 + 4, max(0, x0 - 4): x1 + 4] = alpha[max(0, y0 - 4): y1 + 4, max(0, x0 - 4): x1 + 4]
-    return out
+        # La cabeza se mueve suave: cada curva se corrige con la de los cuadros vecinos.
+        fits = [matte(f, treadmill_top, fit_only=True) for f in frames]
+        good = [f for f in fits if f is not None]
+        fits = np.array([f if f is not None else good[0] for f in fits])
+        # Se comparan por su forma sobre un mismo centro.
+        mid = fits[:, 3].mean()
+        flat = np.array([[a, b + 2 * a * (mid - m), c + b * (mid - m) + a * (mid - m) ** 2] for a, b, c, m in fits])
+        curves = [np.array([*np.median(flat[max(0, k - 7): k + 8], axis=0), mid]) for k in range(len(flat))]
+    # Color en 8 bits: con varios clips a la vez, en decimales no alcanza la memoria.
+    for k, f in enumerate(frames):
+        color, a = cut_out(f, treadmill_top, remove_hand, curves[k])
+        if rgbs is None:
+            rgbs = np.empty((len(frames), *color.shape), np.uint8)
+            alphas = np.empty((len(frames), *a.shape), np.float32)
+        rgbs[k], alphas[k] = np.clip(color, 0, 255), a
+    return rgbs, alphas
 
 
 MASK_CELL = 9
@@ -210,7 +132,7 @@ def write_mask(name, alphas, speeds=None):
                    'nose': [[round(x, 1), round(y, 1)] for x, y in noses],
                    'feet': feet, 'span': spans,
                    # Velocidad del suelo en cada cuadro (px/s): la app mueve al perro justo así.
-                   **({'ground': [round(float(v), 1) for v in speeds]} if speeds is not None else {})},
+                   **({'ground': [round(max(0.0, float(v)), 1) for v in speeds]} if speeds is not None else {})},
                   fh, separators=(',', ':'))
 
 
@@ -299,6 +221,29 @@ def best_loop(small, min_len, max_len):
     return best
 
 
+def morph(a, b, t):
+    """Cuadro intermedio entre dos poses parecidas: mueve cada parte de una a la otra
+    (flujo óptico) en vez de mezclarlas, así no aparecen patas fantasma."""
+    import cv2
+    pack = lambda f: np.dstack([f[0].astype(np.float32) * f[1][..., None], f[1] * 255])
+    pa, pb = pack(a), pack(b)
+    gray = lambda p: np.clip(p[..., :3].mean(axis=2) * 0.75 + p[..., 3] * 0.25, 0, 255).astype(np.uint8)
+    dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
+    ga, gb = gray(pa), gray(pb)
+    ab, ba = dis.calc(ga, gb, None), dis.calc(gb, ga, None)
+    h, w = ga.shape
+    x, y = np.meshgrid(np.arange(w, dtype=np.float32), np.arange(h, dtype=np.float32))
+    # Cada punto intermedio se busca hacia atrás en las dos poses.
+    move = lambda p, f, k: cv2.remap(p, x + f[..., 0] * k, y + f[..., 1] * k, cv2.INTER_LINEAR, borderValue=0)
+    mix = move(pa, ba, t) * (1 - t) + move(pb, ab, 1 - t) * t
+    alpha = np.clip(mix[..., 3] / 255, 0, 1)
+    # Lo que quede a medias se decide para un lado: nunca transparente.
+    alpha = np.clip((alpha - 0.5) * 2.4 + 0.5, 0, 1)
+    rgb = np.clip(mix[..., :3] / np.maximum(mix[..., 3:4] / 255, 0.02), 0, 255)
+    rgb = np.where(mix[..., 3:4] > 12, rgb, a[0])
+    return rgb, alpha
+
+
 def walk_cuts(spec, rgbs, alphas, speeds, i, j, fps):
     """Del mismo video que la repetición i–j: cómo parte (hasta i) y cómo frena (desde j).
 
@@ -329,14 +274,7 @@ def process_turn(name, spec, fps):
     src = os.path.join(ROOT, spec['src'])
     print(f'· {name}: {spec["src"]} [{spec["start"]}s–{spec["end"]}s] ida y vuelta')
 
-    def cut(start, end):
-        rgbs, alphas = [], []
-        for fr in read_frames(src, start, end, fps):
-            rgb, a = key(fr, None)
-            rgbs.append(rgb)
-            alphas.append(clean(connected(a)))
-        return np.stack(rgbs), np.stack(alphas)
-
+    cut = lambda start, end: cut_all(src, start, end, fps)
     rgbs, alphas = cut(spec['start'], spec['end'])
     front_rgb, front_a = cut(spec['frontal'], spec['frontal'] + 1.5 / fps)
     h, w = alphas.shape[1:3]
@@ -351,10 +289,9 @@ def process_turn(name, spec, fps):
     seq = [centered(r, a) for r, a in zip(rgbs, alphas)]
     front = centered(front_rgb[0], front_a[0])
     flip = lambda f: (f[0][:, ::-1], f[1][:, ::-1])
-    mix = lambda p, q, t: (p[0] * (1 - t) + q[0] * t, p[1] * (1 - t) + q[1] * t)
     first, second = [flip(f) for f in seq[::-1]], seq
     # La cabeza pasa de un lado al otro por el frente.
-    frames = first + [mix(first[-1], front, 0.5), front, mix(front, second[0], 0.5)] + second
+    frames = first + [front] + second
     rgbs = np.stack([f[0] for f in frames])
     alphas = np.stack([f[1] for f in frames])
     ground = float(np.median([np.percentile(np.nonzero(a > 0.5)[0], 99.5) for a in alphas]))
@@ -366,19 +303,13 @@ def process(name, spec, fps):
         return process_turn(name, spec, fps)
     src = os.path.join(ROOT, spec['src'])
     print(f'· {name}: {spec["src"]} [{spec["start"]}s–{spec["end"]}s]')
-    frames = read_frames(src, spec['start'], spec['end'], fps)
-    h, w = frames.shape[1:3]
-    rgbs, alphas = [], []
-    for fr in frames:
-        rgb, a = key(fr, spec.get('treadmillTop'), spec.get('removeHand', False))
-        a = clean(connected(a))
-        rgbs.append(rgb)
-        alphas.append(a)
-    rgbs = np.stack(rgbs)
-    alphas = np.stack(alphas)
+    rgbs, alphas = cut_all(src, spec['start'], spec['end'], fps, spec.get('treadmillTop'), spec.get('removeHand', False))
+    h, w = alphas.shape[1:3]
+    frames = rgbs
     if spec.get('reverse'):
         # Por ejemplo "levantarse" = "sentarse" al revés.
-        rgbs, alphas, frames = rgbs[::-1].copy(), alphas[::-1].copy(), frames[::-1]
+        rgbs, alphas = rgbs[::-1].copy(), alphas[::-1].copy()
+        frames = rgbs
 
     # Punto de apoyo (base de las patas) y centro del cuerpo de cada cuadro.
     masks = alphas > 0.5
@@ -434,17 +365,21 @@ def process(name, spec, fps):
         i, j, d = best_loop(look, min_len, max_len)
         i, j = i + a, j + a
         fade = min(int(fps * (0.4 if speeds is None else 0.17)), i, j - i - 1)
+        if spec.get('pingpong'):
+            fade = 0
         print(f'  repetición: cuadros {i}–{j} ({(j - i) / fps:.2f} s), diferencia {d:.1f}, fundido {fade}')
         raw_rgbs, raw_alphas = rgbs, alphas
         rgbs_l = rgbs[i:j].copy()
         alphas_l = alphas[i:j].copy()
         for t in range(fade):
             k = len(rgbs_l) - fade + t
-            mix = (t + 1) / (fade + 1)
-            rgbs_l[k] = rgbs_l[k] * (1 - mix) + rgbs[i - fade + t] * mix
-            alphas_l[k] = alphas_l[k] * (1 - mix) + alphas[i - fade + t] * mix
+            rgbs_l[k], alphas_l[k] = morph((rgbs_l[k], alphas_l[k]), (rgbs[i - fade + t], alphas[i - fade + t]), (t + 1) / (fade + 1))
         rgbs, alphas = rgbs_l, alphas_l
         bottoms = bottoms[i:j]
+        if spec.get('pingpong'):
+            # Movimientos tranquilos: va y vuelve. No hay unión que disimular (ni fantasmas).
+            back = slice(-2, 0, -1)
+            rgbs, alphas = np.concatenate([rgbs, rgbs[back]]), np.concatenate([alphas, alphas[back]])
         cuts = walk_cuts(spec, raw_rgbs, raw_alphas, speeds, i, j, fps)
         if speeds is not None:
             speeds = speeds[i:j]
@@ -475,13 +410,12 @@ def export(name, spec, fps, rgbs, alphas, speeds, ground, center, loop):
     try:
         for k in range(len(rgbs)):
             rgba = np.dstack([np.clip(rgbs[k], 0, 255), np.clip(alphas[k] * 255, 0, 255)]).astype(np.uint8)
-            # Pixeles transparentes en negro: evita bordes verdes al comprimir.
-            rgba[..., :3][rgba[..., 3] < 8] = 0
+            # Afuera se deja el color del pelo (no negro): al achicarse en pantalla no aparece un filo oscuro.
             Image.fromarray(rgba[y0:y1, x0:x1], 'RGBA').save(os.path.join(tmp, f'{k:04d}.png'))
         out = os.path.join(OUT_DIR, f'{name}.webm')
         subprocess.run([
             'ffmpeg', '-v', 'error', '-y', '-framerate', str(fps), '-i', os.path.join(tmp, '%04d.png'),
-            '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-b:v', '0', '-crf', str(spec.get('crf', 34)),
+            '-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-b:v', '0', '-crf', str(spec.get('crf', 28)),
             '-row-mt', '1', '-auto-alt-ref', '0', '-an', out,
         ], check=True)
         # Primer cuadro como imagen, para mostrarlo al instante mientras carga el video.

@@ -6,10 +6,11 @@ Regenera los íconos con la cara del perro de los videos:
 
   build/icon.png          ícono de la app (instaladores)
   assets/icon.png         el mismo, para las ventanas
+  assets/icon.ico         el mismo, para los accesos directos de Windows
   assets/tray*.png        bandeja de Windows, a color
   assets/trayTemplate*    barra de menú de macOS: silueta que el sistema pinta sola
 
-Necesita ffmpeg, numpy y Pillow (igual que scripts/clips/process.py).
+Necesita ffmpeg, numpy, scipy y Pillow (igual que scripts/clips/process.py).
 """
 import os
 import sys
@@ -20,6 +21,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(ROOT, 'scripts', 'clips'))
 import process as clips  # noqa: E402
+from matte import matte  # noqa: E402
 
 # De frente y sonriendo.
 SRC, AT = 'media/clips/17-sentado-frente.mp4', 14.375
@@ -28,10 +30,8 @@ SKY = ((150, 216, 240), (62, 146, 196))
 
 def portrait():
     """El perro recortado, a la resolución original del video."""
-    clips.WORK_W = 1280
     frame = clips.read_frames(os.path.join(ROOT, SRC), AT, AT + 0.05, 24)[0]
-    rgb, alpha = clips.key(frame, None)
-    alpha = clips.clean(clips.connected(alpha))
+    rgb, alpha = matte(frame)
     # Un pixel menos de borde: en grande no se nota ningún resto de verde.
     a = Image.fromarray((alpha * 255).astype(np.uint8), 'L').filter(ImageFilter.MinFilter(3)).filter(ImageFilter.GaussianBlur(0.7))
     im = Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), 'RGB').convert('RGBA')
@@ -131,6 +131,8 @@ def main():
     icon = app_icon(dog)
     icon.save(os.path.join(ROOT, 'build', 'icon.png'))
     icon.crop((90, 90, 934, 934)).resize((256, 256), Image.LANCZOS).save(os.path.join(ROOT, 'assets', 'icon.png'))
+    # Para los accesos directos de Windows de quien ya tiene la app instalada.
+    icon.crop((90, 90, 934, 934)).save(os.path.join(ROOT, 'assets', 'icon.ico'), sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
     f = face(dog)
     for name, size in [('tray', 16), ('tray@2x', 32), ('tray@3x', 48)]:
         small = f.resize((size, size), Image.LANCZOS)

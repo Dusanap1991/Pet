@@ -26,6 +26,7 @@ STEP = 3
 X0, X1, Y0, Y1 = -440, 440, -480, 24
 GRID = (88, 50)
 # Los clips que se ven una vez se empiezan desde el principio, salvo que se diga hasta qué cuadro se puede entrar.
+MOUTH = ['comer', 'atrapar', 'olfatear']
 ENTRY = {'frenar': 46, 'echarse': 52, 'arrancar': 8, 'pararse': 12, 'sentarse': 10, 'levantarse': 10, 'estirarse': 6}
 
 
@@ -45,6 +46,20 @@ def features(name, clip):
         im = Image.fromarray(pre, 'RGBA').crop([int(round(v)) for v in box]).resize(GRID, Image.BOX)
         out.append(np.asarray(im, np.float32).ravel())
     return np.stack(out)
+
+
+def mouth(clip):
+    """La punta del hocico en cada cuadro: abajo de lo más adelantado (sirve con la cabeza en el suelo)."""
+    w, h = clip['width'], clip['height']
+    raw = subprocess.run(
+        ['ffmpeg', '-v', 'error', '-c:v', 'libvpx-vp9', '-i', os.path.join(DIR, clip['file']), '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'],
+        capture_output=True, check=True).stdout
+    out = []
+    for f in np.frombuffer(raw, np.uint8).reshape(-1, h, w, 4):
+        ys, xs = np.nonzero(f[..., 3] > 128)
+        near = xs > xs.max() - 46
+        out.append([int(xs.max() - 16), int(np.percentile(ys[near], 96)) - 6])
+    return out
 
 
 def main():
@@ -76,7 +91,7 @@ def main():
         d = np.abs(stop[:ENTRY['frenar']] - f).mean(axis=1)
         stops.append([int(s + np.argmin(d[s:s + stride])) for s in range(0, len(d) - stride // 2, stride)])
     with open(os.path.join(DIR, 'transitions.json'), 'w') as fh:
-        json.dump({'step': STEP, 'enter': enter, 'stops': stops}, fh, separators=(',', ':'))
+        json.dump({'step': STEP, 'enter': enter, 'stops': stops, 'mouth': {n: mouth(clips[n]) for n in MOUTH}}, fh, separators=(',', ':'))
     print(f'transitions.json: {len(enter)} pares, {os.path.getsize(fh.name) // 1024} KB')
     show = ['quieto>arrancar', 'frenar>quieto', 'quieto>feliz', 'sentado>echarse', 'sentarse>sentado', 'levantarse>quieto', 'girar>caminar', 'girar>quieto', 'quieto>girar', 'caminar>correr', 'echarse>echado', 'echado>dormir']
     for k in show:

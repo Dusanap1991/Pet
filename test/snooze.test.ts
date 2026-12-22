@@ -17,7 +17,7 @@ test('posponer: ofrece el último recordatorio por media hora y una sola vez', (
 
 test('trucos: se desbloquean al subir de nivel y se celebra', () => {
   const known = (p: number): number => commandMenu(p).filter((c) => c.known).length;
-  assert.equal(known(0), 5);
+  assert.equal(known(0), 6);
   assert.equal(known(30), COMMANDS.length);
   assert.match(commandMenu(0).find((c) => c.cmd === 'bow')!.label, /🔒 Reverencia \(nivel Obediente\)/);
   assert.equal(levelUp(3, 4), null);

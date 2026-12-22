@@ -111,6 +111,7 @@ export class DogView {
       dog.photoSpeeds = DogVideo.groundSpeeds();
       dog.photoGround = () => (this.photo && this.video ? this.video.groundNow() : null);
       dog.photoStop = () => (this.photo && this.video ? this.video.stopState() : 'no');
+      dog.photoBusy = () => this.photo && !!this.video && this.video.busy(dog.facing);
       dog.photoHang = () => this.video?.hangHeight() ?? null;
     }
     this.video?.setVisible(this.photo);
@@ -188,7 +189,7 @@ export class DogView {
     const air = Math.min(1, lift / (110 * scale));
     if (air >= 1) return;
     const fade = 1 - air;
-    const gy = world.floorY - dog.y + 1.5 * scale;
+    const gy = world.floorY - dog.y - 1 * scale;
     const soft = (cx: number, rx: number, ry: number, alpha: number): void => {
       const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
       g.addColorStop(0, `rgba(30,22,16,${alpha})`);
@@ -204,8 +205,8 @@ export class DogView {
       ctx.restore();
     };
     const width = Math.max(20 * scale, sh.x1 - sh.x0);
-    soft((sh.x0 + sh.x1) / 2, (width / 2) * (1.08 - 0.25 * air), 9 * scale * (1 - 0.3 * air), 0.26 * fade);
-    for (const f of sh.feet) soft(f.x, Math.max(6 * scale, f.w * 0.9), 2.8 * scale, 0.32 * fade);
+    soft((sh.x0 + sh.x1) / 2, (width / 2) * (1 - 0.25 * air), 5.5 * scale * (1 - 0.3 * air), 0.3 * fade);
+    for (const f of sh.feet) soft(f.x, Math.max(6 * scale, f.w * 0.9), 2.6 * scale, 0.42 * fade);
   }
 
   /** Lo saca de la pantalla (cuando se va el amigo). */

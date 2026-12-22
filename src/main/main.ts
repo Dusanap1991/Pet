@@ -16,6 +16,7 @@ import {
   type Display,
   type Rectangle,
 } from 'electron';
+import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -35,6 +36,7 @@ import { formatNumber } from './calc';
 import { CountdownStore, daysUntil, together } from './countdowns';
 import { commandMenu, levelUp, obeyChance, trainingLevel } from './training';
 import { SNOOZE_CHOICES, Snooze } from './snooze';
+import { refreshShortcutIcons, shortcutPaths } from './shortcuts';
 import { parseQuick } from './quick';
 import { ReminderStore, parseRequest, repeatLabel } from './reminders';
 import { DailyTrigger, FRIDAY, WEEKDAYS, parseHHMM } from './schedule';
@@ -316,6 +318,25 @@ function updateFullscreen(): void {
 /** Ícono de las ventanas en Windows (en Mac lo pone el sistema). Así también cambia al actualizarse. */
 function windowIcon(): { icon?: string } {
   return isMac ? {} : { icon: path.join(__dirname, '../assets/icon.png') };
+}
+
+/** Windows, app ya instalada: los accesos directos pasan a usar el ícono de esta versión. */
+function refreshIcons(): void {
+  if (!isWin || !app.isPackaged) return;
+  try {
+    // En la carpeta de datos: la de la actualización cambia de nombre con cada versión.
+    const bytes = fs.readFileSync(path.join(__dirname, '../assets/icon.ico'));
+    const mark = createHash('sha256').update(bytes).digest('hex').slice(0, 8);
+    const icon = path.join(app.getPath('userData'), `icon-${mark}.ico`);
+    if (!fs.existsSync(icon)) fs.writeFileSync(icon, bytes);
+    refreshShortcutIcons(shortcutPaths(app.getPath('appData'), app.getPath('desktop')), process.execPath, icon, {
+      exists: (f) => fs.existsSync(f),
+      read: (f) => shell.readShortcutLink(f),
+      setIcon: (f, i) => shell.writeShortcutLink(f, 'update', { target: process.execPath, icon: i, iconIndex: 0 }),
+    });
+  } catch (err) {
+    console.error('No se pudo cambiar el ícono de los accesos directos:', err);
+  }
 }
 
 function openReminderForm(): void {
@@ -1830,6 +1851,7 @@ function start(): void {
 
   createWindow();
   createTray();
+  refreshIcons();
   registerShortcuts();
   app.on('will-quit', () => globalShortcut.unregisterAll());
 
