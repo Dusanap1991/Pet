@@ -113,10 +113,20 @@ Para Windows y macOS.
   una gotita de sudor; si paras después de escribir harto, se estira o celebra contigo.
   Usa lentes para trabajar, audífonos durante las reuniones de tu calendario (se queda
   sentada de frente, tranquila) y gorro de dormir de noche. Se puede apagar en Ajustes.
-- **Su propio rincón**: una cama, su plato y un juguete en una orilla de la pantalla. Va
+- **Su propio rincón**: una cama, sus platos y un juguete en una orilla de la pantalla. Va
   a dormir a su cama, come en su plato y de vez en cuando juega con su juguete. No
   atrapa clics: puedes seguir usando lo que hay detrás. Con "Sus cosas → Mover su
   rincón" lo llevas adonde quieras, o lo escondes.
+- **Toma agua contigo**: tiene su plato de agua. Cuando te avisa que tomes, va y bebe; y
+  si anotas un vaso te acompaña con un trago o lo celebra.
+- **Descansa cuando tú descansas**: en las pausas del foco y del Pomodoro se tapa con su
+  manta, se echa en su mini sofá o mira el celular (va cambiando). También desde el menú:
+  "Descansa un rato".
+- **Se asoma a verte**: de vez en cuando sale de la pantalla y se asoma por la orilla, o se
+  acerca a darte un besito. Nunca durante un foco, una reunión o mientras trabajas, y se
+  apaga en Ajustes.
+- **Movimientos**: una ventana (menú → "Movimientos…") con todo lo que sabe hacer; pasa el
+  mouse para verlo y haz clic para pedírselo.
 - **Crece contigo**: gana puntos con tus tareas, vasos de agua, focos, hábitos,
   estiramientos y juegos (con tope diario). Al subir de nivel desbloquea adornos (moño,
   flor, gorra y corona), teclados (con luces y retro) y camas (azul, nube y real). Los

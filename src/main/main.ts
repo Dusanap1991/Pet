@@ -20,7 +20,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { Ambient, PetEvent, PetReport, PetSize, Species } from '../shared/types';
+import type { Ambient, DogCommand, PetEvent, PetReport, PetSize, RestKind, Species } from '../shared/types';
 import { ActivityTracker } from './activity';
 import { FocusSession } from './focus';
 import { Achievements, type Achievement, type Counter } from './achievements';
@@ -36,6 +36,8 @@ import { Pomodoro, POMODORO } from './pomodoro';
 import { quoteOfDay } from './quotes';
 import { formatNumber } from './calc';
 import { CountdownStore, daysUntil, together } from './countdowns';
+import { findMove, movesFor, nextRest } from './moves';
+import { VIDEO_FILTER } from '../shared/coats';
 import { commandMenu, levelUp, obeyChance, trainingLevel } from './training';
 import { SNOOZE_CHOICES, Snooze } from './snooze';
 import { refreshShortcutIcons, shortcutPaths } from './shortcuts';
@@ -97,6 +99,9 @@ let hideUntil: number | null = null;
 const work = new WorkTracker();
 let stopWork: (() => void) | null = null;
 let soloUntil = 0;
+/** Descansa contigo: cómo, hasta cuándo y si empezó sola con el fin de un foco (escribir la termina). */
+let resting: { kind: RestKind; until: number; soft: boolean } | null = null;
+let lastRest: RestKind | null = null;
 let workSent = '';
 let fullscreenNow = false;
 let fullscreenClear: NodeJS.Timeout | undefined;
@@ -120,7 +125,7 @@ let lastMoodSent = '';
 let currentDay = '';
 let ballOut = false;
 const panels: Partial<Record<PanelKind, BrowserWindow>> = {};
-type PanelKind = 'day' | 'settings' | 'quick' | 'notes';
+type PanelKind = 'day' | 'settings' | 'quick' | 'notes' | 'moves';
 
 const pomodoro = new Pomodoro();
 let achievements: Achievements;
@@ -498,7 +503,7 @@ function openPanel(kind: PanelKind): void {
     existing.focus();
     return;
   }
-  const size = { day: [460, 820], settings: [500, 760], quick: [460, 150], notes: [440, 520] }[kind];
+  const size = { day: [460, 820], settings: [500, 760], quick: [460, 150], notes: [440, 520], moves: [770, 780] }[kind];
   const w = new BrowserWindow({
     width: size[0],
     height: size[1],
@@ -510,7 +515,7 @@ function openPanel(kind: PanelKind): void {
     maximizable: kind !== 'quick',
     alwaysOnTop: kind === 'quick',
     ...windowIcon(),
-    title: { day: 'Mi día', settings: 'Ajustes', quick: 'Nota rápida', notes: 'Notas' }[kind],
+    title: { day: 'Mi día', settings: 'Ajustes', quick: 'Nota rápida', notes: 'Notas', moves: 'Movimientos' }[kind],
     show: false,
     autoHideMenuBar: true,
     fullscreenable: false,
@@ -538,7 +543,7 @@ function openPanel(kind: PanelKind): void {
 }
 
 function panelOf(event: Electron.IpcMainInvokeEvent | IpcMainEvent): PanelKind | null {
-  for (const kind of ['day', 'settings', 'quick', 'notes'] as const) {
+  for (const kind of ['day', 'settings', 'quick', 'notes', 'moves'] as const) {
     const w = panels[kind];
     if (w && !w.isDestroyed() && event.sender === w.webContents) return kind;
   }
@@ -587,6 +592,19 @@ function registerPanelHandlers(): void {
     });
   };
 
+  handle('moves:get', ['moves'], () => {
+    const { species, style, coat, cuyCoat } = settings;
+    const photo = style === 'photo' && !(species === 'cuy' && cuyCoat === 'blanco');
+    return {
+      name: settings.name,
+      species,
+      videos: !photo ? '' : species === 'cuy' && cuyCoat !== 'tricolor' ? `../assets/cuy/${cuyCoat}/` : `../assets/${species}/`,
+      filter: species === 'dog' ? VIDEO_FILTER[coat] : '',
+      keyboard: settings.keyboard,
+      groups: movesFor(settings),
+    };
+  });
+  handle('moves:do', ['moves'], (id) => doMove(id));
   handle('day:get', ['day'], () => dayView());
   handle('task:add', ['day'], (text) => {
     if (typeof text !== 'string') return null;
@@ -705,6 +723,7 @@ function registerPanelHandlers(): void {
     postureReminders: settings.postureReminders,
     workMode: settings.workMode,
     gear: settings.gear,
+    surprises: settings.surprises,
     corner: settings.corner,
     level: growth.level,
     things: { head: HEADS, keyboard: KEYBOARDS, bed: BEDS },
@@ -722,7 +741,7 @@ function registerPanelHandlers(): void {
     const allowed = [
       'name', 'sound', 'calendarUrl', 'meetingLeadMin', 'dropFolder', 'deviceAlerts', 'taskNudges', 'quietInMeetings',
       'shortcuts', 'endOfDay', 'endOfDayTime', 'weeklySummary', 'lateNight', 'eyeBreaks', 'weatherCity', 'costumes', 'coat', 'style', 'waterGoal', 'dailyQuote', 'showTimer', 'speak', 'postureReminders', 'workMode',
-      'species', 'cuyCoat', 'gear', 'corner', 'head', 'keyboard', 'bed',
+      'species', 'cuyCoat', 'gear', 'surprises', 'corner', 'head', 'keyboard', 'bed',
     ];
     const picked = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
     // Lo que todavía no se desbloquea no se puede poner.
@@ -997,6 +1016,7 @@ function addWater(): void {
   queueNotice(n === settings.waterGoal
     ? `🎉 ¡Meta de agua cumplida! ${n} vasos hoy.`
     : `¡Bien! ${n === 1 ? 'Primer vaso' : `Van ${n} vasos`} de hoy 💧${left > 0 ? ` (faltan ${left})` : ''}`);
+  send({ type: 'glass', goal: n === settings.waterGoal });
   bump('water');
   if (n === settings.waterGoal) bump('waterGoals');
   sendMood();
@@ -1030,7 +1050,7 @@ function trayImage(): Electron.NativeImage {
 function updateSettings(patch: Partial<Settings>): void {
   settings = { ...settings, ...patch };
   saveSettings(settingsFile, settings);
-  if (['size', 'sound', 'name', 'coat', 'costumes', 'weatherPlace', 'style', 'speak', 'species', 'cuyCoat', 'head', 'keyboard', 'gear', 'bed', 'corner', 'cornerX'].some((k) => k in patch)) sendSettings();
+  if (['size', 'sound', 'name', 'coat', 'costumes', 'weatherPlace', 'style', 'speak', 'species', 'cuyCoat', 'head', 'keyboard', 'gear', 'surprises', 'bed', 'corner', 'cornerX'].some((k) => k in patch)) sendSettings();
   for (const w of Object.values(panels)) if (w && !w.isDestroyed()) w.webContents.send('settings:changed');
   refreshTray();
 }
@@ -1041,7 +1061,7 @@ function sendSettings(): void {
   send({
     type: 'settings', size: settings.size, sound: settings.sound, name: settings.name, coat: settings.coat, outfit, style: settings.style, speak: settings.speak,
     species: settings.species, cuyCoat: settings.cuyCoat,
-    head: settings.head, keyboard: settings.keyboard, gear: settings.gear, corner: settings.corner ? { bed: settings.bed, x: settings.cornerX } : null,
+    head: settings.head, keyboard: settings.keyboard, gear: settings.gear, surprises: settings.surprises, corner: settings.corner ? { bed: settings.bed, x: settings.cornerX } : null,
   });
 }
 
@@ -1201,6 +1221,7 @@ function celebrate(fresh: Achievement[]): void {
 }
 
 function startPomodoro(): void {
+  endRest();
   if (focus.active) focus.cancel();
   pomodoro.start(Date.now());
   showPet();
@@ -1209,6 +1230,7 @@ function startPomodoro(): void {
 }
 
 function stopPomodoro(): void {
+  if (pomodoro.current && !pomodoro.inFocus) endRest();
   if (pomodoro.stop()) send({ type: 'focus-end', completed: false, minutes: 0 });
   refreshTray();
 }
@@ -1239,6 +1261,7 @@ function focusMenu(): MenuItemConstructorOptions {
 }
 
 function startFocus(minutes: number): void {
+  endRest();
   pomodoro.stop();
   focus.start(Date.now(), minutes);
   lastFocusMin = -1;
@@ -1354,6 +1377,8 @@ function buildMenu(): Menu {
       })),
     },
     { label: soloUntil > Date.now() ? '⌨️ Dejar de trabajar' : '⌨️ Ponte a trabajar (10 min)', enabled: shown, click: toggleSolo },
+    { label: resting ? '🛋️ Dejar de descansar' : '🛋️ Descansa un rato (5 min)', enabled: shown, click: () => (resting ? endRest() : startRest(5)) },
+    { label: '🎬 Movimientos…', click: () => openPanel('moves') },
     {
       label: 'Jugar',
       enabled: shown,
@@ -1535,6 +1560,7 @@ function watchTyping(): void {
       (name) => work.setApp(name, Date.now()),
       (n) => {
         const typing = work.keys(n, Date.now(), settings.workMode);
+        if (typing && resting?.soft) endRest();
         if (typing || soloUntil > Date.now()) {
           tickWork();
           send({ type: 'keys', n: Math.min(n, 5) });
@@ -1558,7 +1584,59 @@ function tickWork(): void {
 
 function toggleSolo(): void {
   soloUntil = soloUntil > Date.now() ? 0 : Date.now() + 10 * 60_000;
+  if (soloUntil) endRest();
   tickWork();
+  refreshTray();
+}
+
+/** Descansa contigo un rato: con su manta, en su sofá o mirando el celular (va cambiando). */
+function startRest(minutes: number, kind = nextRest(lastRest, settings.corner), soft = false): void {
+  lastRest = kind;
+  resting = { kind, until: Date.now() + minutes * 60_000, soft };
+  soloUntil = 0;
+  tickWork();
+  send({ type: 'rest', kind });
+  refreshTray();
+}
+
+function endRest(): void {
+  if (!resting) return;
+  resting = null;
+  send({ type: 'rest', kind: null });
+  refreshTray();
+}
+
+/** Lo que elegiste en la galería. */
+function doMove(id: unknown): boolean {
+  const move = findMove(id, settings);
+  if (!move) return false;
+  if (move.id === 'come') {
+    comeHere();
+    return true;
+  }
+  showPet();
+  if (!win?.isVisible()) return false;
+  if (move.id.startsWith('cmd:')) {
+    send({ type: 'command', cmd: move.id.slice(4) as DogCommand, chance: obeyChance(settings.trainingPoints) });
+    return true;
+  }
+  if (move.id.startsWith('rest:')) {
+    startRest(5, move.id.slice(5) as RestKind);
+    return true;
+  }
+  switch (move.id) {
+    case 'peek':
+    case 'kiss': send({ type: 'visit', how: move.id }); break;
+    case 'work': if (soloUntil <= Date.now()) toggleSolo(); break;
+    case 'drink': send({ type: 'drink' }); break;
+    case 'meal': send({ type: 'meal' }); break;
+    case 'hide': send({ type: 'hide' }); break;
+    case 'ball': setBall(true); break;
+    case 'laser': send({ type: 'laser', seconds: 30 }); break;
+    case 'hunt': send({ type: 'hunt', on: true }); break;
+    case 'rain': send({ type: 'treatRain', seconds: 20 }); break;
+  }
+  return true;
 }
 
 function tickActivity(): void {
@@ -1591,7 +1669,7 @@ function tickActivity(): void {
     stats.add(now, 'focusMin', focus.minutes);
     bump('focus');
     tracker.snooze(now);
-    refreshTray();
+    startRest(5, undefined, true);
   } else if (focus.active) {
     const left = focus.remainingMin(now);
     if (left !== lastFocusMin) {
@@ -1601,6 +1679,7 @@ function tickActivity(): void {
   }
 
   tickPomodoro(now);
+  if (resting && now >= resting.until) endRest();
 
   if (hideUntil !== null && now >= hideUntil) showPet();
 
@@ -1666,7 +1745,9 @@ function tickPomodoro(now: number): void {
         ? `🍅 ¡Vuelta completa! ${POMODORO.rounds} focos listos. Descanso largo de ${next.minutes} min: levántate y camina un poco.`
         : `🍅 Foco ${ended.round} de ${POMODORO.rounds} listo. Descanso de ${next.minutes} min: estírate y toma agua.`,
     });
+    startRest(next.minutes + 1);
   } else {
+    endRest();
     notify({ type: 'focus-start', minutes: next.minutes });
   }
   refreshTray();
@@ -1976,6 +2057,7 @@ function start(): void {
     if (inDnd(Date.now())) send({ type: 'dnd', on: true });
     if (inMeeting(Date.now())) send({ type: 'meeting', on: true });
     if (tracker.isAway) send({ type: 'away' });
+    if (resting) send({ type: 'rest', kind: resting.kind });
     if (focus.active) send({ type: 'focus-start', minutes: focus.minutes });
     if (pomodoro.inFocus) send({ type: 'focus-start', minutes: pomodoro.remainingMin(Date.now()) });
     if (__PET_BUILD__ > settings.lastBuild) {

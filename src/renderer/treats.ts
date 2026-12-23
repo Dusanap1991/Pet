@@ -1,4 +1,5 @@
 import type { Species } from '../shared/types';
+import { WATER_SVG } from './cozy';
 import type { TreatTarget } from './dog/dog';
 import { propHtml, shot } from './props';
 
@@ -133,6 +134,12 @@ export const FOOD_NAME: Record<Species, Record<TreatKind, string>> = {
   cuy: { cookie: 'zanahoria', bone: 'lechuga', sausage: 'pimentón' },
 };
 
+/** Ancho del plato de agua, en unidades del dibujo. */
+export const WATER_W = 58;
+
+/** El plato de agua, con las ondas que se ven mientras bebe. */
+export const waterBowl = (real: boolean): string => `<div class="stack water">${real ? propHtml('agua') : WATER_SVG}<i class="ripples${real ? '' : ' drawn'}"><b></b><b></b><b></b></i></div>`;
+
 abstract class Item implements TreatTarget {
   y = 0;
   vy = 0;
@@ -195,26 +202,33 @@ class Treat extends Item {
   }
 }
 
-/** Plato de comida: el perro come varios segundos y el plato se va vaciando. */
+/** Un plato: de comida (se va vaciando mientras come) o de agua (se ondula mientras bebe). */
 class Bowl extends Item {
   readonly w: number;
   readonly h: number;
   private fill = 1;
   private fadeAt = 0;
-  readonly kind = 'meal';
+  readonly wet: boolean;
 
-  constructor(x: number, scale: number, parent: HTMLElement, species: Species, private readonly real: boolean) {
-    super(x, parent, 'treat bowl', real ? photoBowl(species) : species === 'cuy' ? BOWL_SVG.replace('#B8763C', '#A9D964').replace('#6E3E18', '#4C8A28').replaceAll('#8A4F22', '#7FBF45').replaceAll('#5A3214', '#3F7322') : BOWL_SVG);
-    this.w = 74 * scale;
-    this.h = this.w * (real ? shot('plato').h / shot('plato').w : 40 / 90);
+  /** `placed`: el que ya está en su rincón (no aparece ni se va: siempre estuvo ahí). */
+  constructor(x: number, scale: number, parent: HTMLElement, species: Species, private readonly real: boolean, readonly kind: 'meal' | 'water' = 'meal', private readonly placed = false) {
+    super(x, parent, 'treat bowl', kind === 'water' ? waterBowl(real) : real ? photoBowl(species) : species === 'cuy' ? BOWL_SVG.replace('#B8763C', '#A9D964').replace('#6E3E18', '#4C8A28').replaceAll('#8A4F22', '#7FBF45').replaceAll('#5A3214', '#3F7322') : BOWL_SVG);
+    this.wet = kind === 'water';
+    this.w = (this.wet ? WATER_W : 74) * scale;
+    const name = this.wet ? 'agua' : 'plato';
+    this.h = this.w * (real ? shot(name).h / shot(name).w : this.wet ? 34 / 80 : 40 / 90);
     this.el.style.width = `${this.w}px`;
     this.landed = true;
-    this.eatTime = 5.5;
-    this.el.classList.add('appear');
+    this.eatTime = this.wet ? 4.4 : 5.5;
+    if (!placed) this.el.classList.add('appear');
   }
 
   /** Avance de la comida (0 = lleno, 1 = vacío). */
   progress(p: number): void {
+    if (this.wet) {
+      this.el.classList.toggle('drinking', p > 0.12 && p < 0.96);
+      return;
+    }
     this.fill = Math.max(0, 1 - p);
     const food = this.el.querySelector<SVGGElement | HTMLElement>('.food');
     if (food && this.real) {
@@ -232,7 +246,12 @@ class Bowl extends Item {
   /** Vacío: se queda un rato y después desaparece. */
   emptied(now: number): void {
     this.progress(1);
-    this.fadeAt = now + 15_000;
+    this.fadeAt = now + (this.placed ? 0 : this.wet ? 5000 : 15_000);
+  }
+
+  /** El de su rincón se cambia por el de siempre, sin desvanecerse. */
+  get instant(): boolean {
+    return this.placed;
   }
 
   shouldRemove(now: number): boolean {
@@ -298,14 +317,24 @@ export class Treats {
 
   /** Sirve el plato en `x` (si ya hay uno, lo rellena). */
   serve(x: number, scale: number): void {
-    const old = this.list.find((t) => t instanceof Bowl) as Bowl | undefined;
-    if (old) this.remove(old);
+    const old = this.list.find((t) => t instanceof Bowl && !t.wet) as Bowl | undefined;
+    if (old) this.drop(old);
     this.list.push(new Bowl(x, scale, this.parent, this.species, this.real));
   }
 
-  /** Hay un plato servido. */
+  /** Hay un plato de comida servido. */
   get served(): boolean {
-    return this.list.some((t) => t instanceof Bowl);
+    return this.list.some((t) => t instanceof Bowl && !t.wet);
+  }
+
+  /** Va a tomar agua, en `x` (`placed`: del plato de su rincón). */
+  pour(x: number, scale: number, placed: boolean): void {
+    if (this.poured) return;
+    this.list.push(new Bowl(x, scale, this.parent, this.species, this.real, 'water', placed));
+  }
+
+  get poured(): boolean {
+    return this.list.some((t) => t instanceof Bowl && t.wet);
   }
 
   /** Esconde un premio en `x`: no se ve hasta que el perro lo encuentra olfateando. */
@@ -347,8 +376,11 @@ export class Treats {
         }
       }
       if (t instanceof Bowl && t.shouldRemove(now)) {
-        t.el.classList.add('leave');
-        setTimeout(() => this.remove(t), 600);
+        if (t.instant) this.drop(t);
+        else if (!t.el.classList.contains('leave')) {
+          t.el.classList.add('leave');
+          setTimeout(() => this.drop(t), 600);
+        }
         continue;
       }
       const ground = floorY - t.h + 2;
@@ -395,8 +427,8 @@ export class Treats {
     return best;
   }
 
-  kindOf(target: TreatTarget): TreatKind | 'meal' {
-    return target instanceof Bowl ? 'meal' : (target as Treat).kind;
+  kindOf(target: TreatTarget): TreatKind | 'meal' | 'water' {
+    return target instanceof Bowl ? target.kind : (target as Treat).kind;
   }
 
   /** Se lo comió: los premios desaparecen; el plato queda vacío un rato. */
@@ -407,6 +439,10 @@ export class Treats {
       t.emptied(performance.now());
       return;
     }
+    this.drop(t);
+  }
+
+  private drop(t: Item): void {
     const i = this.list.indexOf(t);
     if (i < 0) return;
     t.remove();

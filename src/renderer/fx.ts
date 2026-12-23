@@ -52,9 +52,9 @@ export class Fx {
     this.items.push({ kind: 'drop', x, y, vx: dir * rand(26, 42) * s, vy: -rand(38, 54) * s, life: 0, max: 0.8, size: rand(3.4, 4.4) * s, gravity: 190 * s });
   }
 
-  crumb(x: number, y: number, s: number): void {
+  crumb(x: number, y: number, s: number, wet = false): void {
     this.items.push({
-      kind: 'crumb', x, y, vx: rand(-60, 60) * s, vy: -rand(40, 95) * s,
+      kind: wet ? 'drop' : 'crumb', x, y, vx: rand(-60, 60) * s, vy: -rand(40, 95) * s,
       life: 0, max: 0.55, size: rand(1.4, 2.6) * s, gravity: 420 * s,
     });
   }

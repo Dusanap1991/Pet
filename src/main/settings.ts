@@ -53,6 +53,8 @@ export interface Settings {
   workMode: WorkMode;
   /** Lentes al trabajar, audífonos en las reuniones y gorro de dormir. */
   gear: boolean;
+  /** De vez en cuando se asoma a verte o te da un besito. */
+  surprises: boolean;
   head: HeadKind;
   keyboard: KeyboardKind;
   bed: BedKind;
@@ -107,6 +109,7 @@ export const DEFAULT_SETTINGS: Settings = {
   postureReminders: false,
   workMode: 'apps',
   gear: true,
+  surprises: true,
   head: 'none',
   keyboard: 'pastel',
   bed: 'classic',
@@ -190,6 +193,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   if (KEYBOARDS.some(({ id }) => id === r.keyboard)) out.keyboard = r.keyboard as KeyboardKind;
   if (BEDS.some(({ id }) => id === r.bed)) out.bed = r.bed as BedKind;
   if (typeof r.gear === 'boolean') out.gear = r.gear;
+  if (typeof r.surprises === 'boolean') out.surprises = r.surprises;
   if (typeof r.corner === 'boolean') out.corner = r.corner;
   if (typeof r.cornerX === 'number' && r.cornerX >= 0 && r.cornerX <= 1) out.cornerX = r.cornerX;
   if (typeof r.postureReminders === 'boolean') out.postureReminders = r.postureReminders;

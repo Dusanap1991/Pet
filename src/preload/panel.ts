@@ -5,6 +5,7 @@ const INVOKE = new Set([
   'day:get', 'task:add', 'task:toggle', 'task:remove',
   'settings:get', 'settings:set', 'corner:move', 'calendar:test', 'folder:choose', 'weather:test', 'quick:add',
   'water:add', 'habit:add', 'habit:toggle', 'habit:remove', 'mood:set', 'notes:get', 'notes:set', 'countdown:add', 'countdown:remove',
+  'moves:get', 'moves:do',
 ]);
 const EVENTS = new Set(['day:changed', 'settings:changed']);
 

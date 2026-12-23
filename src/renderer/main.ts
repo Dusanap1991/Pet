@@ -48,6 +48,10 @@ let ball: Ball | null = null;
 /** Cuándo fue el último aviso de agua: un clic en el perro poco después cuenta como "ya tomé". */
 let waterAskedAt = 0;
 const reports: PetReport[] = [];
+/** Cuándo tomó agua la última vez. */
+let drankAt = -1e9;
+/** Se asoma y da besitos de vez en cuando (Ajustes). */
+let surprises = false;
 /** Cuándo avisó del descanso: un clic en el perro poco después empieza la rutina de estiramiento. */
 let breakAskedAt = 0;
 /** Rutina guiada en curso (estiramiento o respiración). */
@@ -151,7 +155,10 @@ function hooks(v: DogView): DogHooks {
       const fromRain = treats.isRain(t);
       const prey = treats.isPrey(t);
       treats.remove(t);
-      if (prey) {
+      if (kind === 'water') {
+        drankAt = performance.now();
+        bubble.say(mainView.species === 'cuy' ? '¡Qué fresquita! 💧' : '¡Slurp! Qué rica 💧', 2500);
+      } else if (prey) {
         const s = v.dog.scale;
         if (treats.species === 'dog') hunt?.release(t.x, world.floorY - 60 * s);
         const h = v.dog.headOffset();
@@ -305,8 +312,31 @@ function handle(e: PetEvent): void {
       waterAskedAt = performance.now();
       const head = dog.headOffset();
       for (let i = 0; i < 4; i++) fx.drop(head.x, head.y - 30 * scale, scale, i * 0.18);
+      // Te da el ejemplo: va a su plato y toma agua.
+      goDrink();
       break;
     }
+    case 'glass': {
+      waterAskedAt = 0;
+      const head = dog.headOffset();
+      for (let i = 0; i < (e.goal ? 7 : 3); i++) fx.drop(head.x, head.y - 30 * scale, scale, i * 0.12);
+      // Te acompaña con un trago; si recién tomó (o cumpliste la meta), lo celebra.
+      if (e.goal || treats.poured || performance.now() - drankAt < 4 * 60_000) dog.cheer();
+      else goDrink();
+      break;
+    }
+    case 'drink':
+      goDrink();
+      if (!dog.visiting) bubble.say('¡Salud! 💧', 2200);
+      break;
+    case 'rest':
+      dog.setResting(e.kind);
+      corner.setSofa(e.kind === 'sofa');
+      break;
+    case 'visit':
+      visit = { how: e.how, until: performance.now() + 9000 };
+      goVisit();
+      break;
     case 'reminder':
       // Se queda hasta que hagas clic en el perro (o un minuto).
       remind(e.text.startsWith('📅') || e.text.startsWith('🔋') ? e.text : `⏰ ${e.text}`, 60_000);
@@ -324,6 +354,7 @@ function handle(e: PetEvent): void {
       mainView.setLook(e.coat, e.outfit);
       mainView.setGear(e.head, e.gear);
       mainView.desk.kind = e.keyboard;
+      surprises = e.surprises;
       mainView.setSpecies(e.species, e.cuyCoat);
       treats.species = e.species;
       setVoice(e.species);
@@ -372,8 +403,28 @@ function handle(e: PetEvent): void {
   }
 }
 
+/** Le pediste que se asome o te dé un besito: apenas termine lo que está haciendo. */
+let visit: { how: 'peek' | 'kiss'; until: number } | null = null;
+function goVisit(): void {
+  if (!visit) return;
+  if (visit.how === 'peek' ? dog.peek() : dog.kiss()) visit = null;
+  else if (performance.now() > visit.until) {
+    visit = null;
+    bubble.say('Ahora no puedo 🐾', 2200);
+  }
+}
+
+/** Va a tomar agua: a su rincón o, si no se muestra, a un plato que aparece cerca. */
+function goDrink(): void {
+  if (corner.spots) return treats.pour(corner.spots.water, scale, true);
+  const margin = 110 * scale;
+  const x = dog.x + dog.facing * 170 * scale;
+  treats.pour(x > margin && x < world.width - margin ? x : dog.x - dog.facing * 170 * scale, scale, false);
+}
+
 /** Se comió algo: cada cosa llena distinto; la salchicha es su favorita. */
-function onAte(kind: TreatKind | 'meal'): void {
+function onAte(kind: TreatKind | 'meal' | 'water'): void {
+  if (kind === 'water') return;
   if (kind === 'meal') {
     report('meal');
     dog.remind('¡Qué rico! Quedé lleno 😋', 4000);
@@ -768,7 +819,7 @@ function frame(now: number): void {
     (fx.active && !dog.sleeping) || !!moving;
   const sleeping = dog.sleeping;
   // Trabajando pero sin teclear: tampoco.
-  const calm = (dog.calm && !mainView.wardrobe.changing) || ((dog.atDesk || dog.inCall) && !mainView.desk.typing);
+  const calm = (dog.calm && !mainView.wardrobe.changing) || ((dog.atDesk || dog.inCall || dog.onPhone) && !mainView.desk.typing);
   // En movimiento, 60 como máximo: en pantallas de 120 Hz el doble no se nota y gasta el doble.
   const minStep = busy ? 1 / 60 : sleeping ? 1 / 15 : calm ? 1 / 30 : 1 / 60;
   if (elapsed < minStep - 0.004) return;
@@ -784,7 +835,10 @@ function frame(now: number): void {
   }
   updateWork(now, dt);
   if (moving) corner.drag(world.cursorX, world.width, scale, mainView.species);
-  corner.update(dt, world.width, world.floorY, scale, mainView.species, dog.bedIn, treats.served);
+  corner.update(dt, world.width, world.floorY, scale, mainView.species, dog.bedIn, treats.served, treats.poured);
+  goVisit();
+  mainView.bedLift = corner.lift;
+  dog.surprises = surprises && !dnd && !working && !hunting() && !routine && !rain;
   dog.update(dt, world);
   ball?.update(dt, world.floorY, world.width);
   fx.update(dt);

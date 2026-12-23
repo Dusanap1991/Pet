@@ -33,6 +33,7 @@ interface PanelSettings {
   workMode: string;
   workModes: [string, string][];
   gear: boolean;
+  surprises: boolean;
   corner: boolean;
   level: number;
   things: Record<Thing, { id: string; label: string; level: number }[]>;
@@ -53,7 +54,7 @@ const lead = $<HTMLSelectElement>('meetingLeadMin');
 const status = $<HTMLParagraphElement>('calendar-status');
 const checks = [
   'sound', 'deviceAlerts', 'taskNudges', 'quietInMeetings', 'shortcuts', 'endOfDay', 'weeklySummary', 'lateNight', 'eyeBreaks', 'costumes',
-  'dailyQuote', 'showTimer', 'speak', 'postureReminders', 'gear', 'corner',
+  'dailyQuote', 'showTimer', 'speak', 'postureReminders', 'gear', 'corner', 'surprises',
 ] as const;
 const coat = $<HTMLSelectElement>('coat');
 const style = $<HTMLSelectElement>('style');

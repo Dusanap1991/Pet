@@ -11,25 +11,14 @@ import { DogVideo } from './dogvideo';
 import { Cuy } from './cuy/cuy';
 import { Fx } from './fx';
 import { Wardrobe, type FrontHead, type HatKind, type SideHead } from './gear';
-import { BED_LIFT } from './corner';
+import { VIDEO_FILTER } from '../shared/coats';
+import { Fade, drawBlanket, drawPhone, drawPhoneGlow, drawPhonePaws } from './cozy';
 
 // Caja del lienzo en unidades del perro; el origen es su punto de apoyo en el suelo.
 const BOX_W = 330;
 const BOX_H = 350;
 const ORIGIN_X = 160;
 const ORIGIN_Y = 222;
-
-/**
- * El video es de un perro colorado: para otros pelajes se le cambia el color.
- * No queda perfecto, pero cada pelaje se distingue bien.
- */
-const VIDEO_FILTER: Record<Coat, string> = {
-  red: '',
-  chocolate: 'brightness(0.62) saturate(0.85) hue-rotate(-6deg)',
-  blacktan: 'brightness(0.42) contrast(1.25) saturate(0.6)',
-  cream: 'brightness(1.32) saturate(0.5) sepia(0.2)',
-  dapple: 'saturate(0.3) brightness(0.92) contrast(1.1)',
-};
 
 /** Color de las patitas dibujadas sobre el teclado: [pelo, contorno]. */
 const DRAWN_PAW: Record<Coat, [string, string]> = {
@@ -81,6 +70,11 @@ export class DogView {
   /** De qué pelaje son los videos del cuy que están cargados. */
   private cuyVideo: CuyCoat | null = null;
   private drawnAt = 0;
+  /** Su manta y su celular, para las pausas. */
+  private readonly blanket = new Fade(0.55, 0.22);
+  private readonly phone = new Fade(0.4, 0.22);
+  /** Cuánto sube al acostarse en lo que hay en su rincón (unidades). */
+  bedLift = 13;
   /** Su teclado, para cuando trabaja contigo. */
   readonly desk = new Desk();
   /** Dónde va el gorro del perro realista (suavizado: que no tiemble con cada cuadro). */
@@ -105,6 +99,8 @@ export class DogView {
     this.kind = species;
     this.cuyCoat = coat;
     this.dog.reach = species === 'cuy' ? 68 : 86;
+    this.dog.peekDip = species === 'cuy' ? 24 : 46;
+    this.dog.kissZoom = species === 'cuy' ? 2.15 : 1.65;
   }
 
   /** Pone o saca el cuy dibujado. */
@@ -133,6 +129,14 @@ export class DogView {
 
   /** ¿El punto cae sobre el perro? En el estilo realista se usa la silueta del video. */
   hit(x: number, y: number): boolean {
+    const { sink, lean, zoom } = this.dog.stage;
+    if (sink > 0.5 || Math.abs(lean) > 0.01 || zoom > 1.01) {
+      // Asomado o cerca de la pantalla: se busca el punto como si estuviera en su lugar.
+      const dx = x - this.dog.x, dy = y - this.dog.y - sink * this.scale;
+      const c = Math.cos(-lean) / zoom, s = Math.sin(-lean) / zoom;
+      x = this.dog.x + dx * c - dy * s;
+      y = this.dog.y + dx * s + dy * c;
+    }
     if (this.cuy) return this.cuy.hit(x - this.dog.x, y - this.dog.y);
     return this.photo && this.video ? this.video.hitTest(x, y) : this.dog.hitTest(x, y);
   }
@@ -193,6 +197,8 @@ export class DogView {
     this.setDrawnCuy(drawn);
     const dog = this.dog;
     this.photo = style === 'photo';
+    // De frente se ve la cara al medio; el cuy dibujado se asoma con el hocico por delante.
+    dog.peekIn = this.kind !== 'cuy' ? 0 : this.photo ? 16 : -14;
     this.wardrobe.real = this.desk.real = style !== '2d';
     dog.photo = this.photo;
     dog.wear = this.photo || style === '3d' ? null : (ctx, front) => (front ? this.wardrobe.front(ctx, DOG_FRONT) : this.wardrobe.side(ctx, DOG_SIDE));
@@ -213,6 +219,7 @@ export class DogView {
       dog.photoGround = () => (this.photo && this.video ? this.video.groundNow() : null);
       dog.photoStop = () => (this.photo && this.video ? this.video.stopState() : 'no');
       dog.photoBusy = () => this.photo && !!this.video && this.video.busy(dog.facing);
+      dog.photoFront = () => !this.video || this.video.facesFront;
       dog.photoHang = () => this.video?.hangHeight() ?? null;
     }
     this.video?.setVisible(this.photo);
@@ -264,24 +271,30 @@ export class DogView {
     // Con el teclado delante, la mascota queda un poco más arriba (más atrás).
     const rise = dog.dragging ? 0 : (plan.back + plan.depth + plan.thick) * deskScale * this.desk.show;
     // Y en su cama, sobre el cojín.
-    const y = dog.y - rise - BED_LIFT * scale * dog.bedIn;
+    const y = dog.y - rise - this.bedLift * scale * dog.bedIn;
+    const { sink, lean, zoom } = dog.stage;
+    const away = sink > 1 || zoom > 1.01 || Math.abs(lean) > 0.01;
+    this.blanket.update(step, dog.covered && (!live || live.settled));
+    this.phone.update(step, dog.onPhone && (!live || live.atFront));
     if (live) {
       live.update(dog.videoView(), dog.x, y, scale);
       // Sin un cuadro nuevo listo se deja lo que había: el perro nunca desaparece.
       if (!live.drawable) return;
     }
-    const boxTransform = `translate(${dog.x - ORIGIN_X * scale}px, ${y - ORIGIN_Y * scale}px)`;
+    const boxTransform = `translate(${dog.x - ORIGIN_X * scale}px, ${y + (sink - ORIGIN_Y) * scale}px)`;
     this.canvas.style.transform = boxTransform;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, BOX_W * scale, BOX_H * scale);
     ctx.translate(ORIGIN_X * scale, ORIGIN_Y * scale);
+    ctx.rotate(lean);
+    ctx.scale(zoom, zoom);
     if (this.cuy) {
       this.cuy.update(Math.min(0.1, this.drawnAt ? (now - this.drawnAt) / 1000 : 0.016), dog.petView());
       this.cuy.draw(ctx);
       dog.headHint = this.cuy.head();
       dog.mouthHint = this.cuy.mouth();
     } else if (live) {
-      if (this.desk.show < 0.5) this.drawVideoShadow(live, world);
+      if (this.desk.show < 0.5 && !away) this.drawVideoShadow(live, world);
       live.draw(ctx, dog.x, y, this.desk);
       const lm = live.landmarks();
       const eyes = live.eyes();
@@ -311,7 +324,8 @@ export class DogView {
         dog.mouthHint = { x: lm.nose.x - dog.x - 6 * scale * dog.facing, y: lm.nose.y - y + 7 * scale };
       }
     } else if (this.dog3d && dog.style3d && this.canvas3d) {
-      this.canvas3d.style.transform = boxTransform;
+      this.canvas3d.style.transformOrigin = `${ORIGIN_X * scale}px ${ORIGIN_Y * scale}px`;
+      this.canvas3d.style.transform = `${boxTransform} rotate(${lean}rad) scale(${zoom})`;
       this.dog3d.render(dog.view3d());
       const h = this.dog3d.headPoints();
       const px = ([x, yy]: [number, number]): { x: number; y: number } => ({ x: x * scale, y: yy * scale });
@@ -326,11 +340,39 @@ export class DogView {
     } else {
       dog.draw(ctx);
     }
+    this.drawCozy(now / 1000, plan, deskScale, live);
     if (this.desk.show > 0) this.drawDesk(plan, deskScale, live);
     this.drawnAt = now;
     this.fx.draw(ctx);
     const head = dog.headOffset();
-    this.bubble.update(now, dog.x + head.x, y + head.y - 22 * scale, world.width);
+    const hx = head.x * zoom, hy = (head.y - 22 * scale) * zoom;
+    this.bubble.update(now, dog.x + hx * Math.cos(lean) - hy * Math.sin(lean), y + sink * scale + hx * Math.sin(lean) + hy * Math.cos(lean), world.width);
+  }
+
+  /** La manta sobre el lomo y el celular entre las patas. */
+  private drawCozy(t: number, plan: DeskPlan, deskScale: number, live: DogVideo | null): void {
+    const { ctx, dog, scale, kind } = this;
+    if (this.blanket.at > 0) {
+      ctx.save();
+      ctx.scale(live ? live.heading : dog.facing, 1);
+      drawBlanket(ctx, kind, scale, this.blanket.at, t, this.real);
+      ctx.restore();
+    }
+    const show = this.phone.at;
+    if (show <= 0) return;
+    const x = live ? undefined : plan.cx;
+    drawPhoneGlow(ctx, kind, scale, show, t);
+    drawPhone(ctx, kind, scale, show, t, this.real, x);
+    if (live) {
+      // Las patas, por delante: lo sujetan.
+      ctx.save();
+      ctx.scale(deskScale, deskScale);
+      live.drawPaws(ctx, this.desk, true);
+      ctx.restore();
+    } else {
+      const [fur, line] = this.cuy ? CUY_PAW : DRAWN_PAW[this.look.coat];
+      drawPhonePaws(ctx, kind, scale, show, plan.cx, fur, line);
+    }
   }
 
   /** Lentes y audífonos sobre los ojos de verdad. */

@@ -1,4 +1,4 @@
-import type { DogCommand } from '../../shared/types';
+import type { DogCommand, RestKind } from '../../shared/types';
 import type { BallTarget } from '../ball';
 import type { Fx } from '../fx';
 import type { View3D } from '../dog3d/dog3d';
@@ -12,7 +12,13 @@ export type DogState =
   | 'fetch' | 'pickup' | 'carry'
   | 'bow' | 'chase' | 'yawn' | 'stretch' | 'shake' | 'spin' | 'search'
   /** Sentado de frente, escribiendo en su teclado. */
-  | 'work';
+  | 'work'
+  /** Sentado de frente, mirando su celular. */
+  | 'phone'
+  /** Sale corriendo por la orilla, se asoma a verte y vuelve. */
+  | 'exit' | 'peek' | 'return'
+  /** Se acerca a la pantalla a darte un besito. */
+  | 'kiss';
 
 type Posture = 'stand' | 'sit' | 'lie' | 'sleep';
 
@@ -52,6 +58,8 @@ export interface TreatTarget {
   progress?(p: number, mouthX: number, mouthY: number): void;
   /** Quién se lo está comiendo. */
   claimedBy?: object | null;
+  /** Es agua: salpica gotas, no migas. */
+  wet?: boolean;
 }
 
 export interface DogHooks {
@@ -91,6 +99,10 @@ const HANG_MAX = 0.4;
 const FRONT_ON = 92;
 const FRONT_OFF = 68;
 
+/** Cómo se ven, desde afuera, los estados que son una variante de otro. */
+const LOOKS_LIKE: Partial<Record<DogState, DogState>> = { exit: 'run', return: 'run', peek: 'sit', kiss: 'sit', phone: 'sit' };
+const smooth = (t: number): number => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k); };
+
 const rand = (a: number, b: number): number => a + Math.random() * (b - a);
 const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
 
@@ -103,6 +115,7 @@ const WAG: Record<DogState, [number, number]> = {
   bark: [0.3, 12], drag: [0, 4], fall: [0, 4], land: [0.12, 6],
   fetch: [0.3, 11], pickup: [0.4, 12], carry: [0.5, 13],
   bow: [0.6, 16], chase: [0.45, 14], search: [0.35, 10], yawn: [0.05, 3], stretch: [0.35, 9], shake: [0.2, 8], spin: [0.5, 15], work: [0.2, 6],
+  phone: [0.1, 5], exit: [0.3, 11], peek: [0.4, 12], return: [0.5, 13], kiss: [0.6, 15],
 };
 
 function distToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
@@ -192,8 +205,34 @@ export class Dog {
   /** Hay que trabajar (estás escribiendo), y si ya está instalado con su teclado. */
   private workWant = false;
   private desk = false;
-  /** Va corriendo a su rincón a trabajar. */
-  private workGo = false;
+  /** Va corriendo a su lugar, a trabajar o a mirar el celular. */
+  private sitGo: 'work' | 'phone' | null = null;
+  /** Estás en una pausa: descansa contigo. */
+  private restKind: RestKind | null = null;
+  /** Anotaste un vaso: lo celebra apenas pueda (s que le quedan para hacerlo). */
+  private cheerT = 0;
+  /** De vez en cuando se asoma o da un besito, y cuánto falta para que pueda (s). */
+  surprises = false;
+  private surpriseIn = rand(240, 480);
+  /** Dónde se ve respecto de su lugar: hundido tras la barra, inclinado desde la orilla o cerca de la pantalla. */
+  readonly stage = { sink: 0, lean: 0, zoom: 1 };
+  /** Cuánto se hunde al asomarse (el cuy es más bajo). */
+  peekDip = 50;
+  /** Hasta dónde entra al asomarse de lado. */
+  peekIn = 0;
+  /** Cuánto se acerca a la pantalla para el besito (sin salirse de su lienzo). */
+  kissZoom = 1.65;
+  /** Por qué orilla salió, y desde dónde se asoma. */
+  private exitSide: 1 | -1 = 1;
+  private peekFrom: 'bottom' | 'side' = 'bottom';
+  /** 0 = escondido, 1 = saliendo, 2 = mirándote, 3 = escondiéndose. */
+  private peekStep = 0;
+  /** Está fuera de la pantalla (o entrando). */
+  private outside = false;
+  /** Llegó un aviso mientras no estaba: ladra al volver. */
+  private barkBack = false;
+  /** Estilo realista: ¿ya se ve de frente? */
+  photoFront: (() => boolean) | null = null;
   /** Lo moviste mientras trabajaba: sigue ahí, no vuelve al rincón. */
   private workHere = false;
   /** Estás en una reunión: se queda sentado de frente, con sus audífonos. */
@@ -278,7 +317,7 @@ export class Dog {
   /** Lo que necesita saber otra mascota para dibujarse. */
   petView(): PetView {
     return {
-      state: this.state,
+      state: LOOKS_LIKE[this.state] ?? this.state,
       posture: this.posture,
       stateT: this.stateT,
       stateDur: this.stateDur,
@@ -289,7 +328,7 @@ export class Dog {
       rot: this.rot,
       pivotX: this.grabDX,
       pivotY: this.grabDY,
-      looking: this.lookT > 0 && ['idle', 'sit', 'lie', 'alert', 'happy'].includes(this.state),
+      looking: this.facesYou || (this.lookT > 0 && ['idle', 'sit', 'lie', 'alert', 'happy'].includes(this.state)),
       blink: this.blinkT > 0,
       lift: Math.max(0, (this.world.floorY - this.y) / this.scale),
       scale: this.scale,
@@ -298,7 +337,7 @@ export class Dog {
 
   videoView(): VideoView {
     return {
-      state: this.state,
+      state: LOOKS_LIKE[this.state] ?? this.state,
       posture: this.posture,
       facing: this.facing,
       squash: this.squash,
@@ -309,10 +348,10 @@ export class Dog {
       moving: this.movingT > 0,
       hanging: (this.state === 'drag' && this.frontOn) || (this.state === 'fall' && this.frontFall),
       landFront: this.state === 'land' && this.frontFall,
-      faceUser: (this.faceUserT > 0 || this.desk) && this.posture === 'sit',
-      working: this.atDesk,
+      faceUser: (this.faceUserT > 0 || this.desk || this.facesYou) && this.posture === 'sit',
+      working: this.atDesk || this.onPhone,
       sway: this.rot,
-      looking: this.lookT > 0 && ['idle', 'sit', 'lie', 'alert', 'happy'].includes(this.state),
+      looking: this.lookT > 0 && ['idle', 'sit', 'lie', 'alert', 'happy', 'peek'].includes(this.state),
       hovering: this.hovering,
       floor: this.world.floorY - this.y,
       remaining: this.state === 'walk' ? Math.abs(this.targetX - this.x) / this.scale : null,
@@ -373,7 +412,7 @@ export class Dog {
   /** Posición de la cabeza respecto del punto de apoyo, en píxeles. */
   headOffset(): { x: number; y: number } {
     if ((this.photo || this.other) && this.headHint) return this.headHint;
-    return { x: this.pose.headX * this.facing * this.scale, y: this.pose.headY * this.scale };
+    return { x: this.pose.headX * this.facing * (1 - this.front) * this.scale, y: this.pose.headY * this.scale };
   }
 
   place(x: number, world: World): void {
@@ -396,9 +435,12 @@ export class Dog {
     this.stateT = 0;
     this.stateDur = dur;
     this.fxTimer = 0;
-    this.desk = state === 'work' || (state === 'happy' && this.desk);
-    if (state !== 'run') this.workGo = false;
+    this.desk = state === 'work' || state === 'phone' || (state === 'happy' && this.desk);
+    if (state !== 'run') this.sitGo = null;
     switch (state) {
+      case 'phone':
+      case 'peek':
+      case 'kiss':
       case 'work':
       case 'sit': this.posture = 'sit'; break;
       case 'lie': this.posture = 'lie'; break;
@@ -411,7 +453,7 @@ export class Dog {
     }
     if (state === 'walk') { this.stride = 13; this.lift = 5; }
     if (state === 'sniff') { this.stride = 9; this.lift = 3; }
-    if (state === 'run' || state === 'fetch') { this.stride = 21; this.lift = 8; }
+    if (state === 'run' || state === 'fetch' || state === 'exit' || state === 'return') { this.stride = 21; this.lift = 8; }
     if (state === 'carry') { this.stride = 15; this.lift = 6; }
     if (state === 'eat') this.ate = false;
     if (state === 'search') { this.stride = 9; this.lift = 3; }
@@ -489,7 +531,7 @@ export class Dog {
   /** Vuelve a la rutina después de una interrupción (caricia, ladrido). */
   private resume(): void {
     if (this.awayMode) this.enter('lie', 1.2);
-    else if (this.desk) this.enter('work');
+    else if (this.desk) this.enter(this.restKind === 'phone' ? 'phone' : 'work');
     else if (this.posture === 'sit') this.enter('sit', rand(4, 9));
     else if (this.posture === 'lie' || this.posture === 'sleep') this.enter('lie', rand(5, 12));
     else this.enter('idle', rand(1, 3));
@@ -533,7 +575,7 @@ export class Dog {
     this.workWant = on;
     if (!on) this.workHere = false;
     // Estaba en camino: ya no hace falta.
-    if (!on && this.workGo) {
+    if (!on && this.sitGo === 'work') {
       this.comeX = null;
       this.enter('idle', rand(1, 2));
     }
@@ -559,12 +601,60 @@ export class Dog {
 
   /** Está sentado frente a su teclado (y no lo está guardando). */
   get atDesk(): boolean {
-    return this.desk && this.workWant && this.workHold <= 0;
+    return this.desk && this.workWant && this.workHold <= 0 && !this.restKind;
   }
 
   /** Va a su lugar de trabajo: el rincón más cercano, para no tapar tu documento. */
   private noticeWork(): boolean {
-    if (!(this.workWant || this.callWant) || this.workHold > 0 || this.stayT > 0 || this.awayMode) return false;
+    if (!(this.workWant || this.callWant) || (this.restKind && !this.callWant) || this.workHold > 0 || this.stayT > 0 || this.awayMode) return false;
+    this.goSit('work');
+    return true;
+  }
+
+  /** Descansa contigo: a su cama con la manta, a su sofá, o a sentarse con el celular. */
+  private noticeRest(): boolean {
+    const kind = this.restKind;
+    if (!kind || this.callWant || this.workHold > 0 || this.stayT > 0 || this.awayMode) return false;
+    if (kind === 'phone') this.goSit('phone');
+    else if (this.posture === 'lie' && (this.atBed() || !this.hooks.corner())) return false;
+    else this.rest(rand(20, 35), 0);
+    return true;
+  }
+
+  /** Empieza o termina de descansar contigo. */
+  setResting(kind: RestKind | null): void {
+    if (kind === this.restKind) return;
+    this.restKind = kind;
+    if (kind) {
+      if (this.state === 'sleep' && kind === 'phone') this.enter('lie', 1);
+      return;
+    }
+    this.restPlan = null;
+    if (this.errand === 'bed') this.enter('idle', rand(1, 2));
+    if (this.state === 'lie' || this.state === 'sleep') this.enter('lie', rand(1, 2.5));
+    if (this.sitGo === 'phone') {
+      this.comeX = null;
+      this.enter('idle', rand(1, 2));
+    }
+  }
+
+  /** Está tapado con su manta. */
+  get covered(): boolean {
+    return this.restKind === 'blanket' && (this.state === 'lie' || this.state === 'sleep');
+  }
+
+  /** Está sentado mirando su celular. */
+  get onPhone(): boolean {
+    return this.state === 'phone' && this.restKind === 'phone';
+  }
+
+  /** Asomado o acercándose: te mira de frente. */
+  private get facesYou(): boolean {
+    return this.state === 'peek' || this.state === 'kiss' || this.state === 'phone';
+  }
+
+  /** Se instala de frente en el lugar más cercano que no tape tu documento ni sus cosas. */
+  private goSit(what: 'work' | 'phone'): void {
     const [lo, hi] = this.bounds();
     const margin = 45 * this.scale;
     const left = this.x < (lo + hi) / 2;
@@ -575,15 +665,166 @@ export class Dog {
     if (c && spot > c.left - need && spot < c.right + need) spot = clamp(left ? c.right + need : c.left - need, lo, hi);
     // Cerca basta, mientras no quede encima de sus cosas.
     const over = !!c && this.x > c.left - need * 0.75 && this.x < c.right + need * 0.75 && Math.abs(this.x - spot) > 8 * this.scale;
-    if (this.workHere || (!over && Math.abs(this.x - spot) < 90 * this.scale)) {
-      this.enter('work');
-      return true;
+    if ((what === 'work' && this.workHere) || (!over && (what === 'phone' || Math.abs(this.x - spot) < 90 * this.scale))) {
+      this.enter(what);
+      return;
     }
     this.goalTreat = null;
     this.comeX = spot;
     this.enter('run');
-    this.workGo = true;
+    this.sitGo = what;
+  }
+
+  /** Anotaste un vaso de agua: lo celebra contigo. */
+  cheer(): void {
+    this.cheerT = 20;
+  }
+
+  private noticeCheer(): boolean {
+    // Primero se lee el mensaje; después celebra.
+    if (this.cheerT <= 0 || this.cheerT > 18.6 || this.awayMode) return false;
+    this.cheerT = 0;
+    this.enter('happy', 2);
+    this.spawnHeart();
     return true;
+  }
+
+  // ------------------------------------------------- se asoma y besitos
+
+  /** Sale por la orilla más cercana, se asoma a mirarte y vuelve. Falso si está en otra cosa. */
+  peek(): boolean {
+    if (!this.free) return false;
+    this.goalTreat = null;
+    this.comeX = null;
+    this.exitSide = this.x < this.world.width / 2 ? -1 : 1;
+    this.enter('exit');
+    this.outside = true;
+    this.targetX = this.outX();
+    return true;
+  }
+
+  /** Se acerca a la pantalla a darte un besito. */
+  kiss(): boolean {
+    if (!this.free) return false;
+    this.enter('kiss');
+    this.peekStep = 0;
+    return true;
+  }
+
+  /** ¿Puede dejar lo que está haciendo para una sorpresa? */
+  private get free(): boolean {
+    return ['idle', 'walk', 'sniff', 'sit', 'lie', 'sleep', 'happy', 'work', 'phone', 'alert', 'bark'].includes(this.state);
+  }
+
+  private outX(): number {
+    const far = 130 * this.scale;
+    return this.exitSide < 0 ? -far : this.world.width + far;
+  }
+
+  /** Fuera de la pantalla o asomado: no se lo puede tomar ni mandar. */
+  get visiting(): boolean {
+    return this.state === 'peek' || this.state === 'return' || this.state === 'exit' || this.state === 'kiss';
+  }
+
+  private startReturn(): void {
+    this.x = this.outX();
+    Object.assign(this.stage, { sink: 0, lean: 0 });
+    this.facing = this.exitSide < 0 ? 1 : -1;
+    const [lo, hi] = this.bounds();
+    const inside = rand(40, 200) * this.scale;
+    this.enter('return');
+    this.targetX = clamp(this.exitSide < 0 ? lo + inside : hi - inside, lo, hi);
+  }
+
+  /** Lo necesitas: vuelve apenas pueda. */
+  private hurryBack(): void {
+    if (this.state === 'exit') this.startReturn();
+    else if (this.state === 'peek' && this.peekStep === 0) this.startReturn();
+    else if (this.state === 'peek' && this.peekStep < 3) {
+      this.peekStep = 3;
+      this.stateT = 0;
+    }
+  }
+
+  private thinkPeek(): void {
+    const { stage } = this;
+    const deep = this.peekDip + 90;
+    const side = this.exitSide;
+    const w = this.world.width;
+    /** `k`: 0 = escondido, 1 = asomado. */
+    const show = (k: number): void => {
+      if (this.peekFrom === 'bottom') {
+        stage.sink = deep + (this.peekDip - deep) * k;
+        return;
+      }
+      // Desde la orilla: se inclina hacia adentro, con las patas afuera.
+      const at = -88 + (88 + this.peekIn) * k;
+      this.x = side < 0 ? at * this.scale : w - at * this.scale;
+      stage.lean = -side * (0.12 + 0.4 * k);
+    };
+    if (this.peekStep === 0) {
+      if (this.stateT < 0.05) {
+        const [lo, hi] = this.bounds();
+        this.peekFrom = Math.random() < 0.6 ? 'bottom' : 'side';
+        this.x = this.peekFrom === 'bottom' ? rand(lo, hi) : this.x;
+        // Se da vuelta escondido: al salir ya mira hacia adentro.
+        this.facing = side < 0 ? 1 : -1;
+        this.stateT = 0.05;
+      }
+      show(0);
+      // Espera a estar de frente antes de salir (lo hace escondido).
+      if (this.stateT < 1.1 || (this.stateT < 5 && !this.frontReady)) return;
+    } else if (this.peekStep === 1) {
+      show(smooth(this.stateT / 0.55));
+      if (this.stateT < 0.6) return;
+      this.lookT = 2.6;
+      this.stateDur = rand(3, 4.2);
+      if (Math.random() < 0.55) this.hooks.say(['¿Qué haces? 👀', '¡Te pillé trabajando!', 'Aquí estoy 🐾', '¿Me extrañaste?'][Math.floor(Math.random() * 4)], 2600);
+    } else if (this.peekStep === 2) {
+      show(1);
+      if (this.hovering) this.stateDur = Math.min(8, Math.max(this.stateDur, this.stateT + 0.8));
+      if (this.stateT < this.stateDur) return;
+    } else {
+      show(1 - smooth(this.stateT / 0.42));
+      if (this.stateT >= 0.45) this.startReturn();
+      return;
+    }
+    this.peekStep++;
+    this.stateT = 0;
+  }
+
+  private thinkKiss(): void {
+    const { stage } = this;
+    const near = (k: number): void => {
+      stage.zoom = 1 + (this.kissZoom - 1) * k;
+      stage.sink = this.peekDip * 1.15 * k;
+    };
+    if (this.peekStep === 0) {
+      if (this.stateT < 0.3 || (this.stateT < 4 && !this.frontReady)) return;
+    } else if (this.peekStep === 1) {
+      near(smooth(this.stateT / 0.7));
+      if (this.stateT < 0.8) return;
+      const h = this.headOffset();
+      for (let i = 0; i < 5; i++) this.fx.heart(h.x + rand(-16, 16) * this.scale, h.y - rand(6, 26) * this.scale, this.scale * 0.8);
+      this.hooks.say('¡Mua! 💋', 2200);
+      this.lookT = 0;
+    } else if (this.peekStep === 2) {
+      // El beso: un empujoncito hacia la pantalla.
+      near(1 + 0.16 * Math.sin(Math.min(1, this.stateT / 0.4) * Math.PI));
+      if (this.stateT < 1.5) return;
+    } else {
+      near(1 - smooth(this.stateT / 0.6));
+      if (this.stateT < 0.62) return;
+      this.enter('sit', rand(2.5, 4));
+      this.faceUserT = 2;
+      return;
+    }
+    this.peekStep++;
+    this.stateT = 0;
+  }
+
+  private get frontReady(): boolean {
+    return this.photo ? this.photoFront?.() ?? true : true;
   }
 
   get stateName(): DogState {
@@ -630,7 +871,13 @@ export class Dog {
   /** Una caricia. */
   pet(): void {
     if (this.state === 'drag' || this.state === 'fall' || this.state === 'land' || this.state === 'eat') return;
-    if (['run', 'alert', 'bow', 'chase', 'fetch', 'pickup', 'carry', 'spin'].includes(this.state)) return;
+    if (['run', 'alert', 'bow', 'chase', 'fetch', 'pickup', 'carry', 'spin', 'exit', 'return'].includes(this.state)) return;
+    if (this.state === 'peek' || this.state === 'kiss') {
+      // Asomado, se queda un poco más.
+      if (this.peekStep === 2) this.stateDur = Math.min(8, Math.max(this.stateDur, this.stateT + 1.6));
+      this.spawnHeart();
+      return;
+    }
     this.enter('happy', 1.9);
     // Sentado o echado, te mira mientras lo acaricias.
     if (this.posture !== 'stand' && !this.desk) this.lookT = 1.9;
@@ -638,6 +885,7 @@ export class Dog {
   }
 
   grab(cx: number, cy: number): void {
+    if (this.visiting) return;
     this.grabDX = cx - this.x;
     this.grabDY = cy - this.y;
     this.vx = 0;
@@ -711,6 +959,14 @@ export class Dog {
 
   /** Ladra para llamar la atención y muestra un mensaje. */
   remind(text: string, ms = 9000): void {
+    const [lo, hi] = this.bounds();
+    if (this.state === 'peek' || this.state === 'return' || (this.state === 'exit' && (this.x < lo || this.x > hi))) {
+      // No está: el mensaje sale igual, y él vuelve corriendo a ladrar.
+      this.hooks.say(text, ms);
+      this.barkBack = true;
+      this.hurryBack();
+      return;
+    }
     if (this.state === 'drag' || this.state === 'fall') {
       this.hooks.say(text, ms);
       return;
@@ -740,6 +996,8 @@ export class Dog {
     this.movingT = Math.max(0, this.movingT - dt);
     this.faceUserT = Math.max(0, this.faceUserT - dt);
     this.workHold = Math.max(0, this.workHold - dt);
+    this.cheerT = Math.max(0, this.cheerT - dt);
+    this.surpriseIn = Math.max(0, this.surpriseIn - dt);
     this.updateBed(dt);
     this.updateLook(dt);
 
@@ -750,7 +1008,19 @@ export class Dog {
     if (!airborne) {
       this.y = world.floorY;
       const [lo, hi] = this.bounds();
-      this.x = clamp(this.x, lo, hi);
+      if (!this.outside) this.x = clamp(this.x, lo, hi);
+      else if (this.state !== 'exit' && this.state !== 'peek' && this.state !== 'return') {
+        // Lo llamaron estando afuera: entra a la carrera.
+        const step = 700 * this.scale * dt;
+        this.x = this.x < lo ? Math.min(lo, this.x + step) : this.x > hi ? Math.max(hi, this.x - step) : this.x;
+        this.outside = this.x < lo || this.x > hi;
+      }
+    }
+    if (this.state !== 'peek' && this.state !== 'kiss') {
+      const back = 1 - Math.exp(-12 * dt);
+      this.stage.sink -= this.stage.sink * back;
+      this.stage.lean -= this.stage.lean * back;
+      this.stage.zoom += (1 - this.stage.zoom) * back;
     }
 
     // Pose: se acerca suavemente al objetivo del estado actual.
@@ -760,7 +1030,7 @@ export class Dog {
     this.faceVis += (this.facing - this.faceVis) * (1 - Math.exp(-16 * dt));
 
     // Marcha: las patas se mueven según la distancia recorrida, así no patinan.
-    const moving = ['walk', 'sniff', 'run', 'fetch', 'carry', 'chase', 'spin'].includes(this.state);
+    const moving = ['walk', 'sniff', 'run', 'fetch', 'carry', 'chase', 'spin', 'exit', 'return'].includes(this.state);
     this.gait += ((moving ? 1 : 0) - this.gait) * (1 - Math.exp(-12 * dt));
 
     // Cola.
@@ -791,7 +1061,7 @@ export class Dog {
     else if (lift < (this.photo ? 2 : FRONT_OFF)) this.frontOn = false;
     if (this.state !== 'fall' && this.state !== 'land') this.frontFall = false;
     const ease = (rate: number): number => 1 - Math.exp(-rate * dt);
-    this.front += ((this.frontOn || this.frontFall || (this.desk && !this.photo && !this.other) ? 1 : 0) - this.front) * ease(this.style3d ? 7 : 14);
+    this.front += ((this.frontOn || this.frontFall || ((this.desk || this.facesYou) && !this.photo && !this.other) ? 1 : 0) - this.front) * ease(this.style3d ? 7 : 14);
     const relaxed = (this.state === 'idle' || this.state === 'sit' || this.state === 'lie' || this.state === 'happy' || this.state === 'bark' || this.state === 'yawn');
     this.turn += ((relaxed ? 1 : 0) - this.turn) * ease(2.5);
     const held = this.state === 'drag';
@@ -842,7 +1112,8 @@ export class Dog {
     switch (this.state) {
       case 'idle':
         if (this.noticeTreat() || this.noticeHidden() || this.noticeLaser() || this.noticeBall() || this.noticeCursor()) return;
-        if (this.stateT > 0.3 && this.noticeWork()) return;
+        if (this.stateT > 0.3 && (this.noticeCheer() || this.noticeWork())) return;
+        if (!this.restPlan && this.stateT > 0.3 && this.noticeRest()) return;
         if (this.restPlan) {
           const { lie, sleep } = this.restPlan;
           // Se acomoda hasta quedar al centro de la cama.
@@ -857,19 +1128,19 @@ export class Dog {
 
       case 'walk':
         if (this.noticeTreat() || this.noticeHidden() || this.noticeLaser() || this.noticeBall() || this.noticeCursor()) return;
-        if (this.noticeWork()) return;
+        if (this.noticeCheer() || this.noticeWork() || (this.errand !== 'bed' && this.noticeRest())) return;
         if (this.moveToward(dt, 42)) this.arrive();
         break;
 
       case 'sniff':
         if (this.noticeTreat() || this.noticeHidden() || this.noticeLaser() || this.noticeBall() || this.noticeCursor()) return;
-        if (this.noticeWork()) return;
+        if (this.noticeCheer() || this.noticeWork() || this.noticeRest()) return;
         if (this.moveToward(dt, 20)) this.enter('idle', rand(1.5, 4));
         break;
 
       case 'sit':
         if (this.noticeTreat() || this.noticeHidden() || this.noticeLaser() || this.noticeBall() || this.noticeCursor()) return;
-        if (this.stateT > 0.3 && this.noticeWork()) return;
+        if (this.stateT > 0.3 && (this.noticeCheer() || this.noticeWork() || this.noticeRest())) return;
         if (this.stateT >= this.stateDur) {
           const r = Math.random();
           if (this.awayMode || this.focusMode || r < 0.3) this.enter('lie', rand(8, 18));
@@ -880,13 +1151,14 @@ export class Dog {
 
       case 'lie':
         if (this.noticeTreat() || this.noticeHidden() || this.noticeLaser() || this.noticeBall()) return;
-        if (this.stateT > 0.3 && this.noticeWork()) return;
+        if (this.stateT > 0.3 && (this.noticeCheer() || this.noticeWork() || this.noticeRest())) return;
         if (this.stateT >= this.stateDur) {
           const r = Math.random();
           // Para dormir, a su cama.
           const doze = (dur: number): void => (this.hooks.corner() && !this.atBed() ? this.rest(1.5, dur) : this.enter('sleep', dur));
           if (this.restPlan && this.restPlan.sleep > 0) doze(this.restPlan.sleep);
           else if (this.awayMode) doze(1);
+          else if (this.restKind) r < 0.5 ? doze(rand(15, 30)) : this.enter('lie', rand(12, 25));
           else if (this.focusMode) r < 0.35 ? doze(rand(20, 45)) : this.enter('lie', rand(20, 40));
           else if (r < (this.night ? 0.75 : 0.4)) doze(this.night ? rand(60, 180) : rand(25, 70));
           else if (r < 0.88) this.enter('idle', rand(1.5, 4));
@@ -912,6 +1184,36 @@ export class Dog {
         else if (this.stateT >= this.stateDur) this.enter('idle', rand(1, 2.5));
         break;
 
+      case 'phone':
+        if (this.noticeTreat() || this.noticeHidden() || this.noticeLaser() || this.noticeBall() || this.noticeCheer()) return;
+        if (this.onPhone && !this.callWant) this.stateDur = this.stateT + 0.3;
+        else if (this.stateT >= this.stateDur) this.enter('idle', rand(1, 2));
+        break;
+
+      case 'exit':
+        if (this.moveToward(dt, 200)) {
+          this.enter('peek');
+          this.peekStep = 0;
+        }
+        break;
+
+      case 'peek':
+        this.thinkPeek();
+        break;
+
+      case 'return':
+        if (this.moveToward(dt, 190)) {
+          this.outside = false;
+          if (this.barkBack) this.enter('bark', 1.4);
+          else this.enter('happy', 1.4);
+          this.barkBack = false;
+        }
+        break;
+
+      case 'kiss':
+        this.thinkKiss();
+        break;
+
       case 'alert':
         if (this.goalTreat) this.facing = this.goalTreat.x >= this.x ? 1 : -1;
         if (this.stateT >= this.stateDur) this.enter(this.goalTreat ? 'run' : 'idle', 1);
@@ -923,8 +1225,8 @@ export class Dog {
           this.targetX = this.comeX;
           if (this.moveToward(dt, 200)) {
             this.comeX = null;
-            if (this.workGo) {
-              this.enter('work');
+            if (this.sitGo) {
+              this.enter(this.sitGo);
               break;
             }
             const w = this.world;
@@ -962,8 +1264,8 @@ export class Dog {
         this.fxTimer -= dt;
         if (!this.ate && this.fxTimer <= 0 && this.stateT > this.stateDur * 0.27) {
           const m = this.mouthOffset();
-          this.fx.crumb(m.x, m.y, this.scale);
-          this.fxTimer = 0.09;
+          this.fx.crumb(m.x, treat?.wet ? Math.min(m.y, -20 * this.scale) : m.y, this.scale, treat?.wet);
+          this.fxTimer = treat?.wet ? 0.16 : 0.09;
         }
         if (!this.ate && this.stateT >= this.stateDur * ((treat?.eatTime ?? 0) > 3 ? 0.97 : 0.6)) {
           this.ate = true;
@@ -1184,6 +1486,10 @@ export class Dog {
   private chooseFromIdle(): void {
     if (this.awayMode) return this.rest(1.2);
     if (this.focusMode) return this.rest(rand(20, 40));
+    if (this.surprises && this.surpriseIn <= 0 && !this.night && !this.sad) {
+      this.surpriseIn = rand(600, 1300);
+      if (Math.random() < 0.65 ? this.peek() : this.kiss()) return;
+    }
     // De vez en cuando, una gracia (de noche, sobre todo bostezos).
     if (Math.random() < (this.night ? 0.2 : 0.13)) {
       const tricks: [DogState, number][] = this.night
@@ -1304,7 +1610,7 @@ export class Dog {
    * Devuelve si obedeció.
    */
   command(cmd: DogCommand, chance: number): boolean {
-    if (['drag', 'fall', 'land', 'eat', 'pickup'].includes(this.state)) return false;
+    if (['drag', 'fall', 'land', 'eat', 'pickup'].includes(this.state) || this.visiting) return false;
     const w = this.world;
     if (w.cursorKnown) this.facing = w.cursorX >= this.x ? 1 : -1;
     this.goalTreat = null;

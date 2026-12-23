@@ -12,6 +12,8 @@ test('cada accesorio tiene su imagen y sus medidas', () => {
     ...KEYBOARDS.map((k) => k.id).flatMap((k) => [`teclado-${k}`, `teclado-${k}-abajo`]),
     ...['dormir', 'navidad', 'bruja', 'gorra', 'corona'].flatMap((h) => [`${h}-lado`, `${h}-frente`]),
     ...['dog', 'cuy'].flatMap((s) => [`audifonos-${s}`, `juguete-${s}`, `comida-${s}`]),
+    ...['dog', 'cuy'].flatMap((s) => [`manta-${s}`, `celular-${s}`]),
+    'agua', 'cama-sofa', 'cama-sofa-borde',
     'teclado-luz', 'mono', 'flor', 'lentes', 'plato', 'plato-frente', 'pelota',
     'galleta', 'hueso', 'salchicha', 'zanahoria', 'lechuga', 'pimenton',
   ];
@@ -27,6 +29,7 @@ test('lo que va apilado calza: mismo tamaño', () => {
   const same = (a: string, b: string): void => assert.deepEqual([sizes[a].w, sizes[a].h], [sizes[b].w, sizes[b].h], `${a} / ${b}`);
   for (const b of BEDS.map((b) => b.id)) same(`cama-${b}`, `cama-${b}-borde`);
   for (const k of KEYBOARDS.map((k) => k.id)) same(`teclado-${k}`, `teclado-${k}-abajo`);
+  same('cama-sofa', 'cama-sofa-borde');
   same('teclado-rgb', 'teclado-luz');
   for (const f of ['plato-frente', 'comida-dog', 'comida-cuy']) same('plato', f);
 });

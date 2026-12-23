@@ -87,8 +87,8 @@ export class PawWarp {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   }
 
-  /** Dibuja el cuadro en `canvas`. `only`: solo las patas, para ponerlas sobre el teclado. */
-  draw(video: HTMLVideoElement, w: number, h: number, ax: number, ay: number, plan: DeskPlan, off: [number, number][], bob: number, only: boolean): boolean {
+  /** Dibuja el cuadro en `canvas`. `only`: solo las patas, para ponerlas sobre el teclado. `fresh`: hay que leer el video de nuevo. */
+  draw(video: HTMLVideoElement, w: number, h: number, ax: number, ay: number, plan: DeskPlan, off: [number, number][], bob: number, only: boolean, fresh = !only): boolean {
     const gl = this.gl;
     try {
       if (this.canvas.width !== w || this.canvas.height !== h) {
@@ -97,7 +97,7 @@ export class PawWarp {
       }
       gl.viewport(0, 0, w, h);
       // Las patas se dibujan justo después del cuerpo, con el mismo cuadro del video.
-      if (!only) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+      if (fresh) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
       gl.uniform1i(this.u.img, 0);
       gl.uniform2f(this.u.size, w, h);
       gl.uniform4fv(this.u.leg, plan.paws.flatMap((p) => [ax + p.x, ay + p.top, ay + p.y, p.half]));

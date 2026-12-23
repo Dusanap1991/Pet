@@ -43,6 +43,12 @@ export function setupDemo(emit: (e: PetEvent) => void): void {
   add('Volví', () => emit({ type: 'back', awaySec: 600 }));
   add('Aviso de descanso', () => emit({ type: 'break-due', minutes: 50 }));
   add('Aviso de agua', () => emit({ type: 'water' }));
+  add('Anoté un vaso', () => emit({ type: 'glass', goal: false }));
+  const rests = [null, 'blanket', 'sofa', 'phone'] as const;
+  let rest: (typeof rests)[number] = null;
+  add('Descansar: manta / sofá / celular / no', () => emit({ type: 'rest', kind: (rest = rests[(rests.indexOf(rest) + 1) % rests.length]) }));
+  add('Se asoma', () => emit({ type: 'visit', how: 'peek' }));
+  add('Besito', () => emit({ type: 'visit', how: 'kiss' }));
   add('Recordatorio', () => emit({ type: 'reminder', text: 'Llamar a Ana' }));
   add('Empezar foco', () => emit({ type: 'focus-start', minutes: 25 }));
   add('Terminar foco', () => emit({ type: 'focus-end', completed: true, minutes: 25 }));
@@ -52,7 +58,7 @@ export function setupDemo(emit: (e: PetEvent) => void): void {
   add('Feliz', () => emit({ type: 'mood', joy: 90, food: 90 }));
   add('Tareas', () => emit({ type: 'notice', text: '¡Buen día! Para hoy tienes 2:\n• Enviar informe\n• Llamar a Ana' }));
   const look = { size: 'm' as const, sound: false, name: '', style: '2d' as '2d' | '3d' | 'photo', speak: false, species: 'dog' as 'dog' | 'cuy', cuyCoat: 'tricolor' as const,
-    head: 'none' as HeadKind, keyboard: 'pastel' as KeyboardKind, gear: true, corner: { bed: 'classic' as BedKind, x: 1 } as { bed: BedKind; x: number } | null };
+    head: 'none' as HeadKind, keyboard: 'pastel' as KeyboardKind, gear: true, surprises: false, corner: { bed: 'classic' as BedKind, x: 1 } as { bed: BedKind; x: number } | null };
   const styles = ['2d', 'photo', '3d'] as const;
   add('Estilo: dibujo / realista / 3D', () => {
     look.style = styles[(styles.indexOf(look.style) + 1) % styles.length];

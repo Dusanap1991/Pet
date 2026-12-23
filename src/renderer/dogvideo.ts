@@ -884,6 +884,21 @@ export class DogVideo {
     return this.current === 'frente' && !this.fading && !this.queue.length;
   }
 
+  /** De frente (o ladeando la cabeza): se puede asomar. */
+  get facesFront(): boolean {
+    return (this.current === 'frente' || this.current === 'ladear') && !this.fading && !this.queue.length;
+  }
+
+  /** Ya está echado y quieto: se le puede poner la manta. */
+  get settled(): boolean {
+    return !this.queue.length && (this.current === 'echado' || this.current === 'dormir' || this.current === 'mirarEchado');
+  }
+
+  /** Hacia dónde mira en pantalla. */
+  get heading(): 1 | -1 {
+    return this.place.flip ? -1 : 1;
+  }
+
   get deskPlan(): DeskPlan {
     return PHOTO_DESK[this.species];
   }
@@ -893,19 +908,19 @@ export class DogVideo {
     return ((DOG_LENGTH_UNITS * scale) / this.pack.lengthPx) * this.pack.clips.frente.zoom;
   }
 
-  private warp(desk: Desk, only: boolean): HTMLCanvasElement | null {
+  private warp(desk: Desk, only: boolean, fresh = !only): HTMLCanvasElement | null {
     const c = this.pack.clips.frente;
     const plan = this.deskPlan;
     const w = PawWarp.get();
-    const ok = w?.draw(this.videos.get('frente')!, c.width, c.height, c.anchorX, c.anchorY, plan, [desk.pawOffset(0, plan), desk.pawOffset(1, plan)], desk.bob, only);
+    const ok = w?.draw(this.videos.get('frente')!, c.width, c.height, c.anchorX, c.anchorY, plan, [desk.pawOffset(0, plan), desk.pawOffset(1, plan)], desk.bob, only, fresh);
     return ok ? w!.canvas : null;
   }
 
-  /** Las patas, por encima del teclado. `ctx`: origen en el punto de apoyo, a escala del video. */
-  drawPaws(ctx: CanvasRenderingContext2D, desk: Desk): void {
+  /** Las patas, por encima del teclado (o del celular: ahí el cuerpo se dibujó directo del video). `ctx`: origen en el punto de apoyo, a escala del video. */
+  drawPaws(ctx: CanvasRenderingContext2D, desk: Desk, fresh = false): void {
     if (!this.atFront) return;
     const c = this.pack.clips.frente;
-    const img = this.warp(desk, true);
+    const img = this.warp(desk, true, fresh);
     ctx.save();
     if (this.filter) ctx.filter = this.filter;
     if (img) ctx.drawImage(img, -c.anchorX, -c.anchorY, c.width, c.height);

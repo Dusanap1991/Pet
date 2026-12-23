@@ -10,6 +10,8 @@ export type Outfit = 'santa' | 'witch' | 'scarf' | null;
 export type HeadKind = 'none' | 'bow' | 'flower' | 'cap' | 'crown';
 export type KeyboardKind = 'pastel' | 'white' | 'black' | 'rgb' | 'retro';
 export type BedKind = 'classic' | 'blue' | 'cloud' | 'royal';
+/** Cómo descansa contigo en las pausas: con su manta, en su mini sofá o mirando el celular. */
+export type RestKind = 'blanket' | 'sofa' | 'phone';
 export type DogStyle = '2d' | '3d' | 'photo';
 export type DogCommand = 'sit' | 'lie' | 'spin' | 'bark' | 'stay' | 'shake' | 'yawn' | 'bow' | 'sleep' | 'look' | 'tilt';
 export type Ambient = 'off' | 'rain' | 'waves' | 'brown';
@@ -35,6 +37,14 @@ export type PetEvent =
   /** Apretaste `n` teclas (no se sabe cuáles). */
   | { type: 'keys'; n: number }
   | { type: 'water' }
+  /** Anotaste un vaso de agua (`goal`: con ese cumpliste la meta). */
+  | { type: 'glass'; goal: boolean }
+  /** Que tome agua ahora. */
+  | { type: 'drink' }
+  /** Empieza (o termina, con null) a descansar contigo. */
+  | { type: 'rest'; kind: RestKind | null }
+  /** Se asoma por la orilla de la pantalla, o te da un besito. */
+  | { type: 'visit'; how: 'peek' | 'kiss' }
   | { type: 'reminder'; text: string }
   | { type: 'notice'; text: string }
   | {
@@ -44,6 +54,8 @@ export type PetEvent =
       head: HeadKind; keyboard: KeyboardKind;
       /** Lentes al trabajar, audífonos en reuniones y gorro de dormir. */
       gear: boolean;
+      /** De vez en cuando se asoma a verte o te da un besito. */
+      surprises: boolean;
       /** Su rincón: qué cama y dónde (0 = izquierda, 1 = derecha), o null si no se muestra. */
       corner: { bed: BedKind; x: number } | null;
     }
