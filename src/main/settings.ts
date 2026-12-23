@@ -161,7 +161,7 @@ export const MAX_NAME = 24;
 export const THINGS: { id: CornerThing; key: 'showBed' | 'showBowl' | 'showWater' | 'showToy'; label: string }[] = [
   { id: 'bed', key: 'showBed', label: 'Cama y sofá' },
   { id: 'bowl', key: 'showBowl', label: 'Plato de comida' },
-  { id: 'water', key: 'showWater', label: 'Plato de agua' },
+  { id: 'water', key: 'showWater', label: 'Agua (plato o bebedero)' },
   { id: 'toy', key: 'showToy', label: 'Juguete' },
 ];
 

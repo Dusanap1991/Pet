@@ -13,7 +13,7 @@ test('cada accesorio tiene su imagen y sus medidas', () => {
     ...['dormir', 'navidad', 'bruja', 'gorra', 'corona'].flatMap((h) => [`${h}-lado`, `${h}-frente`]),
     ...['dog', 'cuy'].flatMap((s) => [`audifonos-${s}`, `juguete-${s}`, `comida-${s}`]),
     ...['dog', 'cuy'].flatMap((s) => [`manta-${s}`, `celular-${s}`]),
-    'agua', 'cama-sofa', 'cama-sofa-borde',
+    'agua', 'bebedero', 'cama-sofa', 'cama-sofa-borde',
     'teclado-luz', 'mono', 'flor', 'lentes', 'plato', 'plato-frente', 'pelota',
     'galleta', 'hueso', 'salchicha', 'zanahoria', 'lechuga', 'pimenton',
   ];

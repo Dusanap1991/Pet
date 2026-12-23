@@ -14,7 +14,7 @@ import type { Species } from '../shared/types';
 import type { DogState } from './dog/dog';
 import { PHOTO_DESK, type Desk, type DeskPlan } from './desk';
 import { PawWarp } from './paws';
-import type { Mask, MaskTable, Transitions } from './masks';
+import type { HatTable, Mask, MaskTable, Transitions } from './masks';
 import { Morpher, STAGE, type MorphSide } from './morph';
 
 type ClipName = keyof typeof dogManifest.clips;
@@ -42,6 +42,8 @@ class Pack {
   links: Transitions | null = null;
   /** Mallas para llevar a la mascota de una pose a otra (scripts/clips/flows.py). */
   flows: Uint8Array | null = null;
+  /** Dónde va el gorro en cada cuadro (scripts/clips/gorro.py). */
+  hats: HatTable | null = null;
   private loading = false;
   private readonly decoded = new Map<string, Uint8Array>();
 
@@ -50,7 +52,7 @@ class Pack {
     readonly clips: Record<ClipName, Clip>,
     /** Largo de la mascota (cola a nariz) en px del video. */
     readonly lengthPx: number,
-    private readonly tables: () => Promise<{ MASKS: MaskTable; TRANSITIONS: Transitions }>,
+    private readonly tables: () => Promise<{ MASKS: MaskTable; TRANSITIONS: Transitions; HATS: HatTable }>,
   ) {}
 
   /** Cuadro de "girar" en que está justo de frente. */
@@ -64,6 +66,7 @@ class Pack {
     void this.tables().then((m) => {
       this.masks = m.MASKS;
       this.links = m.TRANSITIONS;
+      this.hats = m.HATS;
     });
     void this.loadFlows().catch((err) => console.warn('Sin mallas de movimiento, se usa un fundido:', err));
   }
@@ -111,6 +114,8 @@ export interface VideoView {
   /** Sentado frente a su teclado. */
   working: boolean;
   state: DogState;
+  /** Toma de su bebedero, con la cabeza en alto. */
+  sipping: boolean;
   posture: 'stand' | 'sit' | 'lie' | 'sleep';
   facing: 1 | -1;
   squash: number;
@@ -139,6 +144,18 @@ export interface VideoView {
   hovering: boolean;
   /** Cuánto le falta para tocar el suelo (px). */
   floor: number;
+}
+
+/** Dónde va el gorro, en pantalla. */
+export interface HatSpot {
+  x: number;
+  y: number;
+  /** Inclinación de la cabeza (radianes). */
+  a: number;
+  /** Tamaño de la cabeza (1 = de pie, de lado). */
+  k: number;
+  /** De qué lado se ve: 1 mira a la derecha, 0 de frente, -1 a la izquierda. */
+  view: number;
 }
 
 /** Un paso de la cola: qué video, desde y hasta qué cuadro. */
@@ -373,6 +390,44 @@ export class DogVideo {
     return { head: this.toScreen(hx, hy), nose: this.toScreen(nx, ny) };
   }
 
+  /** El gorro en un cuadro de un video, respecto del punto de apoyo y a tamaño normal. */
+  private hatIn(name: ClipName, flip: boolean): HatSpot | null {
+    const h = this.pack.hats?.[name]?.[this.frameOf(name)];
+    if (!h) return null;
+    const c = this.pack.clips[name], m = flip ? -1 : 1;
+    return { x: (h[0] - c.anchorX) * c.zoom * m, y: (h[1] - c.anchorY) * c.zoom, a: (h[2] / 1000) * m, k: (h[3] / 100) * c.zoom, view: (h[4] / 100) * m };
+  }
+
+  /**
+   * Dónde va el gorro: pegado a la cabeza de verdad en el cuadro que se ve. Al
+   * pasar de un video a otro va igual que la malla, de una cabeza a la otra.
+   */
+  hatSpot(): HatSpot | null {
+    const name = this.current;
+    const p = this.place;
+    let h = name && this.hatIn(name, p.flip);
+    if (!name || !h) return null;
+    const f = this.fading;
+    if (f && this.videos.get(f.name)!.readyState >= 2) {
+      const from = this.hatIn(f.name, f.flip);
+      const t = this.fadeT(f);
+      const mix = (a: number, b: number): number => a + (b - a) * t;
+      if (from) h = { x: mix(from.x, h.x), y: mix(from.y, h.y), a: mix(from.a, h.a), k: mix(from.k, h.k), view: mix(from.view, h.view) };
+    }
+    const c = this.pack.clips[name];
+    const k = p.k / c.zoom;
+    const x = (p.flip ? p.left - c.anchorX * p.k : p.left + c.anchorX * p.k) + h.x * k - p.px;
+    const y = p.top + (c.anchorY * p.k + h.y * k) * p.squash - p.py;
+    const cos = Math.cos(p.tilt), sin = Math.sin(p.tilt);
+    return { x: p.px + x * cos - y * sin, y: p.py + x * sin + y * cos, a: h.a + p.tilt, k: h.k, view: h.view };
+  }
+
+  /** Avance del cambio de un video a otro (0 a 1, con partida y llegada suaves). */
+  private fadeT(f: { since: number; ms: number }): number {
+    const raw = Math.min(1, (performance.now() - f.since) / f.ms);
+    return raw * raw * (3 - 2 * raw);
+  }
+
   /** Los dos ojos en pantalla cuando está sentado de frente (para los lentes), o null. */
   eyes(): { x: number; y: number }[] | null {
     if (!this.atFront) return null;
@@ -494,6 +549,7 @@ export class DogVideo {
   private baseTarget(view: VideoView): ClipName {
     if (view.state === 'land' && view.landFront) return 'frente';
     // Un premio se agarra de un bocado; el plato se come con calma.
+    if (view.sipping) return 'ladrar';
     if (view.state === 'eat') return view.stateDur > 3 ? 'comer' : 'atrapar';
     // Sin avanzar (llegó a la pelota, el láser está quieto…), nada de patas andando en el lugar.
     if (NOSE_DOWN.includes(view.state)) return view.moving ? 'olfatear' : 'atrapar';
@@ -791,6 +847,8 @@ export class DogVideo {
     const arriving = this.fading !== null && !MOVING_CLIPS.has(name);
     if (arriving) this.videos.get(name)!.playbackRate = this.rate * 0.3;
     else if (!gaze) this.videos.get(name)!.playbackRate = this.rate;
+    // Bebe con calma: el video entero dura lo que se demora.
+    if (view.sipping && name === 'ladrar' && !arriving) this.videos.get(name)!.playbackRate = 0.66;
     const down = view.working && name === 'frente' ? WORK_GAZE[this.species] : undefined;
     if (down && !arriving) {
       const f = this.frameOf(name);
@@ -855,10 +913,8 @@ export class DogVideo {
     ctx.translate(p.left - p.px, p.top - p.py);
     ctx.scale(p.flip ? -p.k : p.k, p.k * p.squash);
     const f = this.fading;
-    const now = performance.now();
     if (f && this.videos.get(f.name)!.readyState >= 2) {
-      const raw = Math.min(1, (now - f.since) / f.ms);
-      const t = raw * raw * (3 - 2 * raw);
+      const t = this.fadeT(f);
       const from = this.side(f.name), to = this.side(name);
       const mirror = f.flip !== p.flip;
       // El lienzo común está a tamaño normal: el del clip ya incluye su corrección (zoom).

@@ -27,7 +27,8 @@ import mirarEchado from '../../assets/cuy/mirarEchado.mask.json';
 import ladear from '../../assets/cuy/ladear.mask.json';
 import atrapar from '../../assets/cuy/atrapar.mask.json';
 import transitions from '../../assets/cuy/transitions.json';
-import type { MaskTable, Transitions } from './masks';
+import hats from '../../assets/cuy/gorro.json';
+import type { HatTable, MaskTable, Transitions } from './masks';
 
 export const MASKS: MaskTable = {
   quieto, caminar, correr, sentarse, sentado, levantarse, echado, dormir, olfatear, comer, feliz, ladrar,
@@ -36,3 +37,5 @@ export const MASKS: MaskTable = {
 };
 
 export const TRANSITIONS: Transitions = transitions;
+
+export const HATS: HatTable = hats;

@@ -6,7 +6,7 @@ import os
 import cv2
 
 D = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../assets/props')
-KEEP = ('cama-', 'plato', 'comida-', 'teclado-')  # van apiladas: no se recortan
+KEEP = ('cama-', 'plato', 'comida-', 'teclado-', 'bebedero')  # van apiladas: no se recortan
 path = f'{D}/medidas.json'
 old = json.load(open(path)) if os.path.exists(path) else {}
 for f in sorted(glob.glob('/tmp/props-meta/*.json')):

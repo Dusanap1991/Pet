@@ -2,7 +2,7 @@
 import type { BedKind, CornerThing, Species } from '../shared/types';
 import { propHtml, shot } from './props';
 import { SOFA_SEAT, sofaSvg } from './cozy';
-import { WATER_W, emptyBowl, waterBowl } from './treats';
+import { WATER_W, bottle, bottleTip, emptyBowl, placeBottle, waterBowl } from './treats';
 
 interface BedLook { rim: [string, string, string]; wall: string; cushion: [string, string]; deco: string; puffs?: boolean }
 
@@ -159,7 +159,17 @@ export class Corner {
   }
 
   private fixed(): CornerThing[] {
-    return ORDER.filter((t) => this.owns(t) && (this.always || t === 'bed'));
+    return ORDER.filter((t) => this.owns(t) && (this.always || t === 'bed') && !(t === 'water' && this.hangs));
+  }
+
+  /** El cuy toma de un bebedero que cuelga del costado: no ocupa lugar en el suelo. */
+  private get hangs(): boolean {
+    return this.want?.species === 'cuy';
+  }
+
+  /** Va en la orilla opuesta a su rincón. */
+  get bottleSide(): 1 | -1 {
+    return this.at > 0.5 ? -1 : 1;
   }
 
   /** Saca el juguete o el plato en `x` (si no estaba a la vista) y dice dónde quedó, o null si no tiene. */
@@ -199,7 +209,7 @@ export class Corner {
     if (look === this.look) return;
     this.look = look;
     this.kind = this.sofa ? 'sofa' : bed;
-    this.water.innerHTML = (real ? '<i class="under"></i>' : '') + waterBowl(real);
+    this.water.innerHTML = this.hangs ? bottle(real, this.bottleSide) : (real ? '<i class="under"></i>' : '') + waterBowl(real);
     if (real) {
       const under = '<i class="under"></i>';
       this.bed.innerHTML = under + propHtml(`cama-${this.kind}`);
@@ -269,7 +279,7 @@ export class Corner {
       this.put.toy += (this.rollTo - this.put.toy) * (1 - Math.exp(-5 * dt));
       if (Math.abs(this.rollTo - this.put.toy) < 0.5) this.rollTo = null;
     }
-    this.waterX = this.always ? xs.water ?? null : null;
+    this.waterX = !this.always || !this.owns('water') ? null : this.hangs ? bottleTip(this.bottleSide, width, scale) : xs.water ?? null;
     this.bowlX = this.vis.bowl > 0.3 ? this.put.bowl : null;
 
     const ratio = (name: string, drawn: number): number => (this.real ? shot(name).h / shot(name).w : drawn);
@@ -289,6 +299,7 @@ export class Corner {
     show('bed', this.rim, xs.bed ?? 0, bedW, bedR, false, '', inBed);
     this.lift += ((this.sofa ? (this.real ? SOFA_SEAT.real : SOFA_SEAT.drawn) * (bed / SIZE.dog.bed) : BED_LIFT) - this.lift) * (1 - Math.exp(-10 * dt));
     show('water', this.water, xs.water ?? 0, WATER_W, ratio('agua', 34 / 80), busy.water || !this.always);
+    if (this.hangs && this.waterX !== null) placeBottle(this.water, this.bottleSide, this.waterX, floorY, scale, this.real);
     show('bowl', this.bowl, this.put.bowl, BOWL_W, ratio('plato', 40 / 90), busy.bowl);
     this.hop = Math.max(0, this.hop - dt / 0.9);
     const h = Math.abs(Math.sin(this.hop * Math.PI * 2)) * this.hop;

@@ -754,6 +754,7 @@ export class Dog3D {
     }
 
     // --- Gorros.
+    this.headTilt = sa * 0.4;
     for (const kind of ['santa', 'witch'] as const) {
       const hat = this.hats[kind];
       hat.visible = this.outfit === kind;
@@ -764,8 +765,11 @@ export class Dog3D {
     this.renderer.render(this.scene, this.camera);
   }
 
+  /** Cuánto inclina la cabeza hacia adelante (radianes). */
+  private headTilt = 0;
+
   /** Los ojos y lo alto de la cabeza en el último cuadro, en unidades desde el punto de apoyo (y hacia abajo). */
-  headPoints(): { eyes: [number, number][]; top: [number, number] } {
+  headPoints(): { eyes: [number, number][]; top: [number, number]; tilt: number } {
     const cam = this.camera;
     const w = cam.right - cam.left, h = cam.top - cam.bottom;
     const origin = new Vector3(0, 0, 0).project(cam);
@@ -774,7 +778,7 @@ export class Dog3D {
       return [((v.x - origin.x) / 2) * w, (-(v.y - origin.y) / 2) * h];
     };
     const hat = this.hats.santa.position;
-    return { eyes: this.eyes.map((g) => flat(g.getWorldPosition(new Vector3()))), top: flat(this.body.localToWorld(hat.clone())) };
+    return { eyes: this.eyes.map((g) => flat(g.getWorldPosition(new Vector3()))), top: flat(this.body.localToWorld(hat.clone())), tilt: this.headTilt };
   }
 
   dispose(): void {

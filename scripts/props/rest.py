@@ -227,9 +227,70 @@ def water():
     shoot('agua', (-17, 17, -6.2, 15), 14, elev=22)
 
 
+def clear(tint, body=None, alpha=0.0, ior=1.45, strength=1.0):
+    """Plástico o agua transparente: tiñe lo que se ve detrás, brilla y tiene un poco de color propio."""
+    m = lens_mat(tint, strength)
+    nt = m.node_tree
+    next(n for n in nt.nodes if n.type == 'FRESNEL').inputs[0].default_value = ior
+    if body:
+        mix = next(n for n in nt.nodes if n.type == 'MIX_SHADER')
+        d = nt.nodes.new('ShaderNodeBsdfDiffuse')
+        d.inputs[0].default_value = (*srgb(body), 1)
+        m2 = nt.nodes.new('ShaderNodeMixShader')
+        m2.inputs[0].default_value = alpha
+        nt.links.new(mix.outputs[0], m2.inputs[1])
+        nt.links.new(d.outputs[0], m2.inputs[2])
+        out = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL')
+        nt.links.new(m2.outputs[0], out.inputs[0])
+    return m
+
+
+def bottle():
+    """Bebedero de cuy: cuelga del costado de la pantalla. El origen es la punta de donde toma."""
+    yellow = mat('#ffb000', rough=0.32, coat=0.25)
+    steel = mat('#d3d6d9', rough=0.16, metal=1.0)
+    X = 27.0
+    at = lambda P, x=X: P + np.array([x, 0, 0])
+    # Base: un vaso con el borde redondeado, y el cuello por donde entra el tubito.
+    base = [(0.02, 11.6), (9.6, 11.6), (11.4, 12.1), (12.3, 13.6), (12.7, 17), (12.8, 24.2), (12.5, 25), (11.9, 25.2), (11.5, 24.6)]
+    grid(at(lathe(np.concatenate([base[:1], spline(base[1:], 70)]), 160)), yellow, close_v=True)
+    grid(at(lathe([(12.82, 21.6), (13.15, 22), (13.15, 22.9), (12.82, 23.3)], 160)), yellow, close_v=True)
+    # Tubo transparente, con el agua adentro.
+    r = 11.6
+    tube = [(r, 24), (r, 40), (r, 60), (r, 80), (r, 90)]
+    grid(at(lathe(spline(tube, 60), 200)), clear((0.94, 0.97, 0.98), '#e9f2f6', 0.07), close_v=True)
+    for z in (27.4, 84.5):
+        a = np.linspace(0, tau, 200, endpoint=False)
+        grid(at(sweep(np.stack([r * np.cos(a), r * np.sin(a), np.full_like(a, z)], 1), rrect(0.45, 0.7, 1, 10), up=(0, 0, 1), closed=True)), clear((0.9, 0.95, 0.97), '#dfeaf0', 0.2), close_u=True, close_v=True)
+    bpy.context.scene.view_settings.view_transform = 'Standard'
+    bpy.context.scene.view_settings.look = 'None'
+    bpy.context.scene.view_settings.exposure = -0.35
+    top = 71.0
+    wr = r - 0.7
+    water = clear((0.84, 0.95, 0.99), '#a9e0f4', 0.12, ior=1.33)
+    grid(at(lathe([(0.02, 24.6), (wr, 24.6), (wr, 45), (wr, top - 0.3), (wr + 0.25, top)], 180)), water, close_v=True)
+    grid(at(lathe([(wr + 0.25, top), (wr - 0.6, top - 0.35), (0.02, top - 0.4)], 180)), clear((0.8, 0.94, 0.98), '#c9eef8', 0.45, ior=1.33), close_v=True)
+    # Tapa con cúpula.
+    cap = [(11.9, 87.4), (12.7, 87.2), (13.2, 88), (13.2, 94.4), (12.9, 95.6), (12.3, 96.4), (11.4, 99.4), (9.2, 102.6), (5.6, 105), (0.02, 105.9)]
+    grid(at(lathe(spline(cap, 120), 160)), yellow, close_v=True)
+    # Gancho: dos brazos que se toman del borde de la pantalla.
+    for y in (-4.6, 4.6):
+        arm = spline([(X + 11.5, y, 92.6), (X + 18, y, 92.6), (X + 21.2, y, 92.2), (X + 22, y, 90.4), (X + 22, y, 82.5)], 50)
+        grid(sweep(arm, rrect(2.2, 2.6, 0.5, 24)), yellow, close_v=True)
+        grid(ball((X + 22, y, 82.4), (1.15, 1.35, 1.1), 16), yellow, close_v=True)
+    grid(sweep([(X + 13.8, -6.4, 92.6), (X + 13.8, 0, 92.6), (X + 13.8, 6.4, 92.6)], rrect(2.4, 5.6, 0.5, 24), up=(0, 0, 1)), yellow, close_v=True)
+    # Punta de acero con su bolita.
+    a, b = np.array([1.5, -4.0, 1.4]), np.array([18.0, -4.0, 16.4])
+    d = (b - a) / np.linalg.norm(b - a)
+    grid(sweep(np.linspace(a, b, 40), rrect(6.0, 6.0, 1, 48), scale=[1.0 if i > 5 else (0.72, 0.84, 0.92, 0.97, 0.99, 1)[i] for i in range(40)]), steel, close_v=True)
+    grid(ball(a - d * -0.6, 2.05, 24), mat('#eef0f2', rough=0.06, metal=1.0), close_v=True)
+    grid(sweep(np.linspace(a + d * 14.5, a + d * 21, 20), rrect(8.6, 8.6, 1, 48), scale=np.interp(np.arange(20), [0, 2, 19], [0.9, 1, 1])), yellow, close_v=True)
+    shoot('bebedero', (-5, 53, -5, 110), 9, elev=4)
+
+
 JOBS = {
     'manta-dog': lambda: blanket('dog'), 'manta-cuy': lambda: blanket('cuy'), 'cama-sofa': sofa,
-    'celular-dog': lambda: phone(False), 'celular-cuy': lambda: phone(True), 'agua': water,
+    'celular-dog': lambda: phone(False), 'celular-cuy': lambda: phone(True), 'agua': water, 'bebedero': bottle,
 }
 
 if __name__ == '__main__':

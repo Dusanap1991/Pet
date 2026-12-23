@@ -30,6 +30,7 @@ import mirarEchado from '../../assets/dog/mirarEchado.mask.json';
 import ladear from '../../assets/dog/ladear.mask.json';
 import atrapar from '../../assets/dog/atrapar.mask.json';
 import transitions from '../../assets/dog/transitions.json';
+import hats from '../../assets/dog/gorro.json';
 import type manifest from '../../assets/dog/manifest.json';
 
 /** Silueta real del perro en cada cuadro (celdas de `cell` px) y dónde están su cabeza y su nariz. */
@@ -75,3 +76,7 @@ export interface Transitions {
   unit: number;
 }
 export const TRANSITIONS: Transitions = transitions;
+
+/** El gorro en cada cuadro: [x, y, milésimas de radián, tamaño %, lado que se ve %] (ver scripts/clips/gorro.py). */
+export type HatTable = Record<keyof typeof manifest.clips, number[][]>;
+export const HATS: HatTable = hats;

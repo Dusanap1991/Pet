@@ -114,11 +114,12 @@ Para Windows y macOS.
   Usa lentes para trabajar, audífonos durante las reuniones de tu calendario (se queda
   sentada de frente, tranquila) y gorro de dormir de noche. Se puede apagar en Ajustes.
 - **Sus cosas aparecen cuando las necesita**: la pantalla queda limpia. Si tiene sueño
-  aparece su cama; si tiene sed, su plato de agua; si se aburre, su juguete; si tiene
+  aparece su cama; si tiene sed, su agua; si se aburre, su juguete; si tiene
   hambre, su plato (y te pide comida). Cuando termina, desaparecen. No atrapan clics. En
   "Sus cosas → Qué aparece en la pantalla" (o en Ajustes) puedes quitar cada una, o
   dejarlas siempre a la vista en su rincón, que mueves adonde quieras.
-- **Toma agua contigo**: cuando te avisa que tomes, aparece su plato y bebe; y
+- **Toma agua contigo**: cuando te avisa que tomes, aparece su agua y bebe (el perro
+  de su plato; el cuy de su bebedero, que cuelga del costado de la pantalla y burbujea); y
   si anotas un vaso te acompaña con un trago o lo celebra.
 - **Descansa cuando tú descansas**: en las pausas del foco y del Pomodoro se tapa con su
   manta, se echa en su mini sofá o mira el celular (va cambiando). También desde el menú:

@@ -89,6 +89,7 @@ img.prop {
 }
 
 .bubble {
+  z-index: 1;
   --tail: 50%;
   max-width: 250px;
   padding: 9px 13px;
@@ -254,6 +255,97 @@ body.demo.dark {
 
 .treat.found svg {
   animation: found 0.5s ease-out;
+}
+
+/* El bebedero del cuy: entra desde la orilla y se afirma con un vaivén. */
+.bottle {
+  position: relative;
+  line-height: 0;
+  transform-origin: 82% 15%;
+}
+
+.hook.left {
+  scale: -1 1;
+}
+
+.bottle > img,
+.bottle > svg {
+  width: 100%;
+}
+
+.treat.bowl.hung.appear {
+  animation: none;
+}
+
+.hung.appear .bottle {
+  animation: hang-in 0.8s cubic-bezier(0.3, 0.9, 0.4, 1);
+}
+
+.hung.drinking .bottle {
+  animation: sip 0.42s ease-in-out infinite;
+}
+
+.bubbles b {
+  position: absolute;
+  left: 56%;
+  top: 70%;
+  width: 7%;
+  aspect-ratio: 1;
+  border: 1.2px solid rgb(255 255 255 / 90%);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 30%);
+  opacity: 0;
+}
+
+.drinking .bubbles b {
+  animation: rise 1.5s ease-in infinite;
+}
+
+.drinking .bubbles b:nth-child(2) {
+  left: 48%;
+  width: 5%;
+  animation-delay: 0.45s;
+}
+
+.drinking .bubbles b:nth-child(3) {
+  left: 62%;
+  width: 4%;
+  animation-delay: 0.95s;
+}
+
+@keyframes hang-in {
+  0% {
+    transform: translateX(110%) rotate(0deg);
+  }
+  55% {
+    transform: translateX(0) rotate(5deg);
+  }
+  78% {
+    transform: rotate(-2deg);
+  }
+}
+
+@keyframes sip {
+  50% {
+    transform: rotate(-0.7deg);
+  }
+}
+
+@keyframes rise {
+  0% {
+    opacity: 0;
+    transform: none;
+  }
+  15% {
+    opacity: 1;
+  }
+  85% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-560%);
+  }
 }
 
 @keyframes bowl-in {

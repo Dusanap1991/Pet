@@ -10,7 +10,7 @@ import { Desk, drawnDesk, type DeskPlan } from './desk';
 import { DogVideo } from './dogvideo';
 import { Cuy } from './cuy/cuy';
 import { Fx } from './fx';
-import { Wardrobe, type FrontHead, type HatKind, type SideHead } from './gear';
+import { Sway, Wardrobe, type FrontHead, type HatKind, type SideHead } from './gear';
 import { VIDEO_FILTER } from '../shared/coats';
 import { Fade, drawBlanket, drawPhone, drawPhoneGlow, drawPhonePaws } from './cozy';
 
@@ -35,6 +35,8 @@ const DOG_FRONT: FrontHead = { gap: 19, top: -15, hat: 28, half: 22, earY: -2 };
 const DOG_SIDE: SideHead = { eye: [6, 11], ear: [-7, 14], hat: 28 };
 const CUY_FRONT: FrontHead = { gap: 22.8, top: -12, hat: 24, half: 18, earY: -4 };
 const CUY_SIDE: SideHead = { eye: [5.1, 10.4], ear: [-9.5, 6], hat: 21 };
+/** Ancho del gorro en la mascota realista: justo lo que mide la cabeza entre las orejas. */
+const HAT_W = { dog: 19, cuy: 20 };
 /** De frente en el video y en 3D, como parte de la distancia entre los ojos. */
 const HEAD_RATIO = {
   dog: { top: -0.55, half: 0.96, earY: 0.05 },
@@ -77,8 +79,8 @@ export class DogView {
   bedLift = 13;
   /** Su teclado, para cuando trabaja contigo. */
   readonly desk = new Desk();
-  /** Dónde va el gorro del perro realista (suavizado: que no tiemble con cada cuadro). */
-  private hat: { x: number; y: number; a: number } | null = null;
+  /** La punta de los gorros blandos se balancea apenas al moverse. */
+  private readonly sway = new Sway();
   /** Los ojos en el último cuadro de frente. */
   private face: { x: number; y: number }[] | null = null;
 
@@ -298,29 +300,28 @@ export class DogView {
       live.draw(ctx, dog.x, y, this.desk);
       const lm = live.landmarks();
       const eyes = live.eyes();
-      if (lm) {
-        const f = dog.facing;
-        // La inclinación sale de la línea entre lo alto de la cabeza y la nariz.
-        const a = Math.max(-0.5, Math.min(0.9, Math.atan2(lm.nose.y - lm.head.y, Math.abs(lm.nose.x - lm.head.x) + 1) - 0.62));
-        const tilt = eyes ? Math.atan2(eyes[1].y - eyes[0].y, eyes[1].x - eyes[0].x) : Math.abs(lm.nose.x - lm.head.x) < 12 * scale ? 0 : a * Math.sign(lm.nose.x - lm.head.x || f);
-        const at = { x: eyes ? (eyes[0].x + eyes[1].x) / 2 - dog.x : lm.head.x - dog.x, y: lm.head.y - y, a: tilt };
-        // En el aire se mueve rápido: el gorro lo sigue de cerca.
-        const follow = dog.dragging || dog.stateName === 'fall' ? 0.8 : 0.3;
-        const near = this.hat && Math.hypot(at.x - this.hat.x, at.y - this.hat.y) < 26 * scale;
-        this.hat = near ? { x: this.hat!.x + (at.x - this.hat!.x) * follow, y: this.hat!.y + (at.y - this.hat!.y) * follow, a: this.hat!.a + (at.a - this.hat!.a) * 0.2 } : at;
+      const spot = live.hatSpot();
+      if (spot) {
+        // Con el tecleo la cabeza sube y baja un poco: el gorro va con ella.
+        const bob = live.atFront ? this.desk.bob * deskScale : 0;
+        this.sway.update(step, spot.x / scale, spot.a);
         ctx.save();
-        ctx.translate(this.hat.x, this.hat.y + 3.2 * scale);
-        ctx.rotate(this.hat.a);
-        ctx.scale(!eyes && lm.nose.x < lm.head.x ? -1 : 1, 1);
-        this.wardrobe.hat(ctx, 25 * scale, 3.4 * scale, !!eyes);
+        ctx.translate(spot.x - dog.x, spot.y - y - bob);
+        ctx.rotate(spot.a);
+        // De frente la cabeza se ve más ancha que de lado.
+        const wide = 1 + 0.2 * (1 - Math.abs(spot.view));
+        this.wardrobe.hat(ctx, HAT_W[this.kind] * spot.k * wide * scale, 0, spot.view, this.sway.bend);
         ctx.restore();
+      }
+      if (lm) {
         if (eyes) this.face = eyes.map((e) => ({ x: e.x - dog.x, y: e.y - y - this.desk.bob * deskScale }));
         else if (!this.wardrobe.changing) this.face = null;
         if (this.face) this.drawFace(this.face, HEAD_RATIO[this.kind]);
       }
       if (lm) {
         // Globos y corazones sobre la cabeza real; la pelota y las migas, en la boca real.
-        dog.headHint = { x: lm.head.x - dog.x, y: lm.head.y - y + 14 * scale };
+        const top = spot ?? lm.head;
+        dog.headHint = { x: top.x - dog.x, y: top.y - y + 14 * scale };
         dog.mouthHint = { x: lm.nose.x - dog.x - 6 * scale * dog.facing, y: lm.nose.y - y + 7 * scale };
       }
     } else if (this.dog3d && dog.style3d && this.canvas3d) {
@@ -335,7 +336,9 @@ export class DogView {
       ctx.save();
       ctx.translate(top.x, top.y);
       ctx.scale(dog.facing, 1);
-      this.wardrobe.hat(ctx, 27 * scale, 2 * scale);
+      ctx.rotate(h.tilt);
+      this.sway.update(step, (dog.x + top.x) / scale, h.tilt * dog.facing);
+      this.wardrobe.hat(ctx, 27 * scale, 2 * scale, 1, this.sway.bend * dog.facing);
       ctx.restore();
     } else {
       dog.draw(ctx);

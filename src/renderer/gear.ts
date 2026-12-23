@@ -10,13 +10,39 @@ type Ctx = CanvasRenderingContext2D;
 /** La foto de cada adorno. Los que tienen lado y frente llevan las dos. */
 const PHOTO: Partial<Record<NonNullable<HatKind>, { name: string; views: boolean; side: [x: number, y: number]; front: [x: number, y: number]; turn?: number; size?: number }>> = {
   nightcap: { name: 'dormir', views: true, side: [0, 4.6], front: [0, 1.4], size: 1.06 },
-  santa: { name: 'navidad', views: true, side: [-1, 0.4], front: [0, -0.8], size: 1.02 },
-  witch: { name: 'bruja', views: true, side: [-0.5, 0.8], front: [0, 0.4] },
-  cap: { name: 'gorra', views: true, side: [-1, 3.4], front: [0, -0.6], size: 1.08 },
-  crown: { name: 'corona', views: true, side: [-1.5, 2.4], front: [0, 2.8], size: 0.92 },
+  santa: { name: 'navidad', views: true, side: [-1, 2.2], front: [0, 1], size: 1.02 },
+  witch: { name: 'bruja', views: true, side: [-0.5, 2.4], front: [0, 1.6] },
+  cap: { name: 'gorra', views: true, side: [-1, 3.8], front: [0, 0.8], size: 1.08 },
+  crown: { name: 'corona', views: true, side: [-0.5, 3.2], front: [0, 3.4], size: 0.92 },
   bow: { name: 'mono', views: false, side: [-4.5, 0.4], front: [-7, -0.6], turn: -0.3, size: 0.68 },
   flower: { name: 'flor', views: false, side: [-5, 1.6], front: [-8, -0.6], turn: -0.15, size: 0.6 },
 };
+
+/** Cuánto se doblan con el movimiento: los de tela, la punta; los rígidos, nada. */
+const SOFT: Partial<Record<NonNullable<HatKind>, number>> = { santa: 1, nightcap: 1, witch: 0.45 };
+
+/** El balanceo de la punta de un gorro: un resorte suave que sigue a la cabeza. */
+export class Sway {
+  bend = 0;
+  private v = 0;
+  private x: number | null = null;
+  private a = 0;
+  private speed = 0;
+
+  /** `x`: dónde está la cabeza en la pantalla (unidades del dibujo); `a`: su inclinación. */
+  update(dt: number, x: number, a: number): void {
+    if (dt <= 0) return;
+    const move = this.x === null ? 0 : x - this.x;
+    // Un salto grande es otra pose o la pusiste en otro lado: no es movimiento.
+    const now = Math.abs(move) > 40 ? 0 : move / dt + ((a - this.a) / dt) * 14;
+    this.speed += (now - this.speed) * (1 - Math.exp(-10 * dt));
+    this.x = x;
+    this.a = a;
+    const goal = Math.max(-0.16, Math.min(0.16, -this.speed / 1500));
+    this.v += ((goal - this.bend) * 130 - this.v * 11) * dt;
+    this.bend = Math.max(-0.2, Math.min(0.2, this.bend + this.v * dt));
+  }
+}
 
 /** El adorno en foto, sobre la mascota realista. */
 function drawPhotoHat(ctx: Ctx, kind: HatKind, w: number, front: boolean): boolean {
@@ -311,13 +337,26 @@ export class Wardrobe {
     ctx.restore();
   }
 
-  /** `sink`: cuánto se hunde en el pelo (gorra, corona y gorro de dormir van más calados). */
-  hat(ctx: Ctx, w: number, sink = 0, front = false): void {
-    const deep = this.kind === 'cap' || this.kind === 'crown' || this.kind === 'nightcap';
-    this.fade(ctx, this.hatA, () => {
-      if (this.real && drawPhotoHat(ctx, this.kind, w, front)) return;
+  /**
+   * `sink`: cuánto se hunde en el pelo (gorra, corona y gorro de dormir van más calados).
+   * `view`: 1 = de lado mirando a la derecha, 0 = de frente, -1 = a la izquierda (entre medio, un fundido).
+   * `bend`: hacia dónde se va la punta, si es de tela.
+   */
+  hat(ctx: Ctx, w: number, sink = 0, view = 1, bend = 0): void {
+    const kind = this.kind;
+    const deep = kind === 'cap' || kind === 'crown' || kind === 'nightcap';
+    const side = Math.min(1, Math.abs(view));
+    const one = (front: boolean): void => {
+      if (!front && view < 0) ctx.scale(-1, 1);
+      if (this.real && drawPhotoHat(ctx, kind, w, front)) return;
       if (deep) ctx.translate(0, sink);
-      drawHead(ctx, this.kind, this.kind === 'cap' || this.kind === 'nightcap' ? w * 1.14 : w);
+      drawHead(ctx, kind, kind === 'cap' || kind === 'nightcap' ? w * 1.14 : w);
+    };
+    this.fade(ctx, this.hatA, () => {
+      // El borde queda fijo en la cabeza; se mueve lo de arriba.
+      ctx.transform(1, 0, -bend * ((kind && SOFT[kind]) ?? 0), 1, 0, 0);
+      if (side < 1) this.fade(ctx, Math.min(1, (1 - side) * 2), () => one(true));
+      this.fade(ctx, side, () => one(false));
     });
   }
 
@@ -335,7 +374,7 @@ export class Wardrobe {
     if (hat) {
       ctx.save();
       ctx.translate(0, h.top);
-      this.hat(ctx, h.hat);
+      this.hat(ctx, h.hat, 0, 0);
       ctx.restore();
     }
   }

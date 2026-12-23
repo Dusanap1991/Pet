@@ -9,7 +9,7 @@ import { DEMO_TASKBAR, setupDemo } from './demo';
 import { type Dog, type DogHooks, type World } from './dog/dog';
 import { bark, setAmbient, setVoice } from './sound';
 import { STR } from './strings';
-import { FOOD_NAME, Treats, type TreatKind } from './treats';
+import { FOOD_NAME, Treats, type TreatKind, bottleTip } from './treats';
 
 declare global {
   interface Window {
@@ -435,6 +435,12 @@ function nearSpot(): number {
 
 /** Va a tomar agua: a su rincón si está siempre a la vista; si no, a un plato que aparece cerca. */
 function goDrink(): void {
+  if (mainView.species === 'cuy') {
+    // El cuy, de su bebedero: en la orilla que le queda más cerca.
+    const side = corner.waterX !== null ? corner.bottleSide : dog.x > world.width / 2 ? 1 : -1;
+    treats.pour(bottleTip(side, world.width, scale), scale, corner.waterX !== null, side);
+    return;
+  }
   treats.pour(corner.waterX ?? nearSpot(), scale, corner.waterX !== null);
 }
 
@@ -843,7 +849,7 @@ function frame(now: number): void {
   const dt = Math.min(elapsed, 0.1);
 
   if (dragging) dog.dragTo(world.cursorX, world.cursorY, dt);
-  treats.update(dt, world.floorY);
+  treats.update(dt, world.floorY, scale);
   updateLaser();
   if (hunt) {
     hunt.update(dt, world.width, world.floorY, { x: world.cursorX, y: world.cursorY });

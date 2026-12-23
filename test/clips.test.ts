@@ -75,3 +75,15 @@ for (const { pet, dir, manifest, tables } of PETS) {
     for (const [name, near] of Object.entries(TRANSITIONS.near)) assert.equal(near.length, clips[name].frames, name);
   });
 }
+
+test('el gorro tiene su lugar en cada cuadro de cada video', () => {
+  for (const pet of ['dog', 'cuy']) {
+    const { clips } = JSON.parse(readFileSync(`assets/${pet}/manifest.json`, 'utf8')) as { clips: Record<string, { frames: number; width: number; height: number }> };
+    const hats = JSON.parse(readFileSync(`assets/${pet}/gorro.json`, 'utf8')) as Record<string, number[][]>;
+    assert.deepEqual(Object.keys(hats).sort(), Object.keys(clips).sort());
+    for (const [name, clip] of Object.entries(clips)) {
+      assert.equal(hats[name].length, clip.frames, `${pet}/${name}: corre scripts/clips/gorro.py`);
+      for (const [x, y, , size] of hats[name]) assert.ok(x > 0 && x < clip.width && y > -40 && y < clip.height && size > 40 && size < 220, `${pet}/${name}: ${x}, ${y}, ${size}`);
+    }
+  }
+});

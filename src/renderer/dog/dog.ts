@@ -60,6 +60,8 @@ export interface TreatTarget {
   claimedBy?: object | null;
   /** Es agua: salpica gotas, no migas. */
   wet?: boolean;
+  /** Cuelga del costado: se para a esa distancia, mirando hacia la orilla, y toma de la punta (`tip`: a qué altura está). */
+  sip?: { side: 1 | -1; reach: number; tip: number };
 }
 
 export interface DogHooks {
@@ -275,6 +277,8 @@ export class Dog {
   private awayMode = false;
   private focusMode = false;
   private goalTreat: TreatTarget | null = null;
+  /** Tomando del bebedero, con la cabeza en alto. */
+  private sipping = false;
   private ate = false;
   private fxTimer = 0;
   private lookBehindT = 0;
@@ -327,7 +331,7 @@ export class Dog {
   /** Lo que necesita saber otra mascota para dibujarse. */
   petView(): PetView {
     return {
-      state: LOOKS_LIKE[this.state] ?? this.state,
+      state: this.sipping ? 'bark' : LOOKS_LIKE[this.state] ?? this.state,
       posture: this.posture,
       stateT: this.stateT,
       stateDur: this.stateDur,
@@ -348,6 +352,7 @@ export class Dog {
   videoView(): VideoView {
     return {
       state: LOOKS_LIKE[this.state] ?? this.state,
+      sipping: this.sipping,
       posture: this.posture,
       facing: this.facing,
       squash: this.squash,
@@ -468,6 +473,7 @@ export class Dog {
     if (state === 'run' || state === 'fetch' || state === 'exit' || state === 'return') { this.stride = 21; this.lift = 8; }
     if (state === 'carry') { this.stride = 15; this.lift = 6; }
     if (state === 'eat') this.ate = false;
+    this.sipping = false;
     if (state === 'search') { this.stride = 9; this.lift = 3; }
   }
 
@@ -1315,16 +1321,18 @@ export class Dog {
           this.enter('idle', 1);
           break;
         }
-        const reach = (this.reach - (treat.wet ? 14 : 0)) * this.scale;
+        const reach = (treat.sip?.reach ?? this.reach - (treat.wet ? 14 : 0)) * this.scale;
         // Se detiene con el hocico sobre el premio, del lado desde el que viene.
         const side = treat.x >= this.x ? 1 : -1;
         this.targetX = treat.x - side * reach;
         const [lo, hi] = this.bounds();
-        if (this.targetX < lo || this.targetX > hi) this.targetX = treat.x + side * reach;
-        if (this.withinBite(treat.x, reach) || this.moveToward(dt, 175)) {
-          this.facing = treat.x >= this.x ? 1 : -1;
+        if (treat.sip) this.targetX = treat.x - treat.sip.side * reach;
+        else if (this.targetX < lo || this.targetX > hi) this.targetX = treat.x + side * reach;
+        if ((!treat.sip && this.withinBite(treat.x, reach)) || this.moveToward(dt, 175)) {
+          this.facing = treat.sip?.side ?? (treat.x >= this.x ? 1 : -1);
           treat.claimedBy = this;
           this.enter('eat', treat.eatTime ?? 1.9);
+          this.sipping = !!treat.sip;
         }
         break;
       }
@@ -1338,9 +1346,9 @@ export class Dog {
         }
         this.fxTimer -= dt;
         if (!this.ate && this.fxTimer <= 0 && this.stateT > this.stateDur * 0.27) {
-          const m = this.mouthOffset();
-          this.fx.crumb(m.x, treat?.wet ? Math.min(m.y, -20 * this.scale) : m.y, this.scale, treat?.wet);
-          this.fxTimer = treat?.wet ? 0.16 : 0.09;
+          const m = treat?.sip ? { x: treat.x - this.x, y: (5 - treat.sip.tip) * this.scale } : this.mouthOffset();
+          this.fx.crumb(m.x, treat?.wet && !this.sipping ? Math.min(m.y, -20 * this.scale) : m.y, this.scale, treat?.wet);
+          this.fxTimer = this.sipping ? 0.34 : treat?.wet ? 0.16 : 0.09;
         }
         if (!this.ate && this.stateT >= this.stateDur * ((treat?.eatTime ?? 0) > 3 ? 0.97 : 0.6)) {
           this.ate = true;

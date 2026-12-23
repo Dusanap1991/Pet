@@ -140,6 +140,47 @@ export const WATER_W = 58;
 /** El plato de agua, con las ondas que se ven mientras bebe. */
 export const waterBowl = (real: boolean): string => `<div class="stack water">${real ? propHtml('agua') : WATER_SVG}<i class="ripples${real ? '' : ' drawn'}"><b></b><b></b><b></b></i></div>`;
 
+/**
+ * El bebedero del cuy: cuelga del costado de la pantalla. En unidades del dibujo:
+ * a qué altura queda la punta, a cuánto de la orilla y a cuánto se para el cuy.
+ */
+const BOTTLE = { size: 0.82, w: 58, h: 115, x: 5, y: 110, edge: 45 };
+export const SIP = { real: { tip: 41, reach: 64 }, drawn: { tip: 33, reach: 62 } };
+
+/** Dónde queda la punta del bebedero. */
+export const bottleTip = (side: 1 | -1, width: number, scale: number): number => {
+  const d = BOTTLE.edge * BOTTLE.size * scale;
+  return side > 0 ? width - d : d;
+};
+
+export const bottle = (real: boolean, side: 1 | -1): string => `<div class="hook${side < 0 ? ' left' : ''}"><div class="bottle">${real ? propHtml('bebedero') : BOTTLE_SVG}<i class="bubbles"><b></b><b></b><b></b></i></div></div>`;
+
+/** Ubica el bebedero con la punta en `x`. */
+export function placeBottle(el: HTMLElement, side: 1 | -1, x: number, floorY: number, scale: number, real: boolean): void {
+  const k = BOTTLE.size * scale;
+  el.style.width = `${BOTTLE.w * k}px`;
+  const left = side > 0 ? x - BOTTLE.x * k : x - (BOTTLE.w - BOTTLE.x) * k;
+  el.style.transform = `translate(${left.toFixed(1)}px, ${(floorY - SIP[real ? 'real' : 'drawn'].tip * scale - BOTTLE.y * k).toFixed(1)}px)`;
+}
+
+const BOTTLE_SVG = `<svg viewBox="-5 -110 58 115" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <defs>
+    <linearGradient id="bt-y" x1="0" x2="1"><stop offset="0" stop-color="#e09a00"/><stop offset=".3" stop-color="#ffd23c"/><stop offset="1" stop-color="#d88f00"/></linearGradient>
+    <linearGradient id="bt-w" x1="0" x2="1"><stop offset="0" stop-color="#6fc3e0" stop-opacity=".85"/><stop offset=".35" stop-color="#c9efFB" stop-opacity=".7"/><stop offset="1" stop-color="#5cb4d4" stop-opacity=".85"/></linearGradient>
+    <linearGradient id="bt-s" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f6f8"/><stop offset="1" stop-color="#8e979f"/></linearGradient>
+  </defs>
+  <g stroke="#3a2a1c" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M39 -93 H48 V-82" fill="none" stroke-width="5.4"/><path d="M39 -93 H48 V-82" fill="none" stroke="#f5b400" stroke-width="2.8"/>
+    <rect x="15.4" y="-90" width="23.2" height="68" fill="#eef7fb" fill-opacity=".5"/>
+    <path d="M16.2 -71 H37.8 V-23 H16.2 Z" fill="url(#bt-w)" stroke="none"/>
+    <path d="M16.2 -71 H37.8" stroke="#fff" stroke-width="1.4"/>
+    <path d="M20 -84 V-28" stroke="#fff" stroke-width="2.4" opacity=".7"/>
+    <path d="M14 -87 V-95 C14 -103 20 -106 27 -106 C34 -106 40 -103 40 -95 V-87 Z" fill="url(#bt-y)"/>
+    <path d="M14.4 -25 H39.6 V-15 C39.6 -12.6 38 -11.6 36 -11.6 H18 C16 -11.6 14.4 -12.6 14.4 -15 Z" fill="url(#bt-y)"/>
+    <path d="M-1.2 -2.6 L12.6 -15.4 L16.6 -11 L2.8 1.8 C0.6 3.4 -3 -0.4 -1.2 -2.6 Z" fill="url(#bt-s)"/>
+  </g>
+</svg>`;
+
 abstract class Item implements TreatTarget {
   y = 0;
   vy = 0;
@@ -209,18 +250,30 @@ class Bowl extends Item {
   private fill = 1;
   private fadeAt = 0;
   readonly wet: boolean;
+  readonly sip?: TreatTarget['sip'];
 
   /** `placed`: el que ya está en su rincón (no aparece ni se va: siempre estuvo ahí). */
-  constructor(x: number, scale: number, parent: HTMLElement, species: Species, private readonly real: boolean, readonly kind: 'meal' | 'water' = 'meal', private readonly placed = false) {
-    super(x, parent, 'treat bowl', kind === 'water' ? waterBowl(real) : real ? photoBowl(species) : species === 'cuy' ? BOWL_SVG.replace('#B8763C', '#A9D964').replace('#6E3E18', '#4C8A28').replaceAll('#8A4F22', '#7FBF45').replaceAll('#5A3214', '#3F7322') : BOWL_SVG);
+  constructor(x: number, scale: number, parent: HTMLElement, species: Species, private readonly real: boolean, readonly kind: 'meal' | 'water' = 'meal', private readonly placed = false, private readonly side: 1 | -1 | 0 = 0) {
+    super(x, parent, side ? 'treat bowl hung' : 'treat bowl', side ? bottle(real, side) : kind === 'water' ? waterBowl(real) : real ? photoBowl(species) : species === 'cuy' ? BOWL_SVG.replace('#B8763C', '#A9D964').replace('#6E3E18', '#4C8A28').replaceAll('#8A4F22', '#7FBF45').replaceAll('#5A3214', '#3F7322') : BOWL_SVG);
     this.wet = kind === 'water';
     this.w = (this.wet ? WATER_W : 74) * scale;
     const name = this.wet ? 'agua' : 'plato';
     this.h = this.w * (real ? shot(name).h / shot(name).w : this.wet ? 34 / 80 : 40 / 90);
     this.el.style.width = `${this.w}px`;
+    if (side) {
+      this.sip = { side, ...SIP[real ? 'real' : 'drawn'] };
+      this.shadow.style.display = 'none';
+    }
     this.landed = true;
     this.eatTime = this.wet ? 4.4 : 5.5;
     if (!placed) this.el.classList.add('appear');
+  }
+
+  /** Cuelga del costado: no está en el suelo. */
+  hang(floorY: number, scale: number): boolean {
+    if (!this.side) return false;
+    placeBottle(this.el, this.side, this.x, floorY, scale, this.real);
+    return true;
   }
 
   /** Avance de la comida (0 = lleno, 1 = vacío). */
@@ -327,10 +380,10 @@ export class Treats {
     return this.list.some((t) => t instanceof Bowl && !t.wet);
   }
 
-  /** Va a tomar agua, en `x` (`placed`: del plato de su rincón). */
-  pour(x: number, scale: number, placed: boolean): void {
+  /** Va a tomar agua, en `x` (`placed`: del que está siempre a la vista; `side`: el bebedero, en qué orilla). */
+  pour(x: number, scale: number, placed: boolean, side: 1 | -1 | 0 = 0): void {
     if (this.poured) return;
-    this.list.push(new Bowl(x, scale, this.parent, this.species, this.real, 'water', placed));
+    this.list.push(new Bowl(x, scale, this.parent, this.species, this.real, 'water', placed, side));
   }
 
   get poured(): boolean {
@@ -360,7 +413,7 @@ export class Treats {
     t.el.classList.add('found');
   }
 
-  update(dt: number, floorY: number): void {
+  update(dt: number, floorY: number, scale: number): void {
     const now = performance.now();
     for (const t of [...this.list]) {
       // Premios de la lluvia que nadie agarró: parpadean y se van.
@@ -383,6 +436,7 @@ export class Treats {
         }
         continue;
       }
+      if (t instanceof Bowl && t.hang(floorY, scale)) continue;
       const ground = floorY - t.h + 2;
       if (!t.landed) {
         t.vy += 2300 * dt;

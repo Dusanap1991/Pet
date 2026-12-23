@@ -52,7 +52,7 @@ function propsOf(prop: MoveProp, view: MovesView): [string, number, number, numb
   const small = s === 'cuy';
   const seat = SEAT[s];
   switch (prop) {
-    case 'water': return [['agua', small ? 62 : 82, -5, 58, true]];
+    case 'water': return small ? [['bebedero', 86, 37, 47.6, true]] : [['agua', 82, -5, 58, true]];
     case 'meal': return [['plato', small ? 66 : 84, -5, 74, true], [`comida-${s}`, small ? 66 : 84, -5, 74, true], ['plato-frente', small ? 66 : 84, -5, 74, true]];
     case 'blanket': return [[`manta-${s}`, 0, 0, null, true]];
     case 'sofa': return [['cama-sofa', 0, -seat, small ? 176 : 232, false], ['cama-sofa-borde', 0, -seat, small ? 176 : 232, true]];
@@ -63,11 +63,15 @@ function propsOf(prop: MoveProp, view: MovesView): [string, number, number, numb
   }
 }
 
+/** El cuy no baja la cabeza a un plato: toma de su bebedero con la cabeza en alto. */
+const clipOf = (move: Move, view: MovesView): string => (move.prop === 'water' && view.species === 'cuy' ? 'ladrar' : move.clip);
+
 function stage(move: Move, view: MovesView): HTMLElement {
   const box = el('span', { className: 'stage' });
   box.setAttribute('aria-hidden', 'true');
   const pack = view.species === 'cuy' ? cuy : dog;
-  const clip = (pack.clips as Record<string, Clip>)[move.clip];
+  const clipName = clipOf(move, view);
+  const clip = (pack.clips as Record<string, Clip>)[clipName];
   if (!view.videos || !clip) {
     box.append(el('span', { className: 'emoji', textContent: move.icon }));
     return box;
@@ -85,6 +89,8 @@ function stage(move: Move, view: MovesView): HTMLElement {
   } else if (move.prop === 'water' || move.prop === 'meal' || move.prop === 'ball' || move.prop === 'toy') {
     k = Math.min(k, 0.92);
     x -= 20;
+    // El bebedero cuelga más arriba que el cuy.
+    if (clipName === 'ladrar') k = Math.min(k, (STAGE_H - FLOOR - 4) / 132);
   } else if (move.prop === 'blanket') {
     k = Math.min(k, 0.95);
   }
@@ -108,11 +114,11 @@ function stage(move: Move, view: MovesView): HTMLElement {
   drawProps(back);
   const base = `../assets/${view.species}/`;
   // Quieto en su mejor momento hasta que pasas por encima; mientras carga, la foto (los otros colores no tienen).
-  const video = el('video', { src: `${view.videos}${move.clip}.webm`, muted: true, loop: true, playsInline: true, preload: 'auto' });
+  const video = el('video', { src: `${view.videos}${clipName}.webm`, muted: true, loop: true, playsInline: true, preload: 'auto' });
   const layers: HTMLElement[] = [video];
-  if (view.videos === base) layers.unshift(el('img', { className: 'still', src: `${base}${move.clip}.webp`, alt: '' }));
+  if (view.videos === base) layers.unshift(el('img', { className: 'still', src: `${base}${clipName}.webp`, alt: '' }));
   video.addEventListener('loadeddata', () => {
-    if (video.paused) rest(video, move.clip);
+    if (video.paused) rest(video, clipName);
     if (!video.seeking) box.classList.add('live');
   }, { once: true });
   video.addEventListener('seeked', () => box.classList.add('live'), { once: true });
@@ -145,7 +151,7 @@ function card(move: Move, view: MovesView): HTMLButtonElement {
     };
     const stop = (): void => {
       if (button.matches(':hover, :focus-visible')) return;
-      rest(video, move.clip);
+      rest(video, clipOf(move, view));
     };
     button.addEventListener('pointerenter', play);
     button.addEventListener('focus', play);
