@@ -27,6 +27,25 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # Lo que depende del sistema (contar teclas, programa al frente) se prueba donde corre de
+  # verdad. No frena la publicación: a veces no hay un Mac libre.
+  system:
+    name: Pruebas (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
   # Publica la actualización apenas pasan las pruebas: las apps instaladas la bajan
   # solas (ver src/main/updater.ts) sin esperar a los instaladores, que dependen de
   # que haya un equipo Mac libre. Mientras tanto la release lleva los instaladores
