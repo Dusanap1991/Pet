@@ -27,22 +27,15 @@ test('guarda y vuelve a leer; un archivo inexistente da los valores por defecto'
   assert.deepEqual(loadSettings(file), saved);
 });
 
-test('el amigo: nombre limpio (o el de siempre si queda vacío) y un pelaje válido', () => {
-  assert.equal(DEFAULT_SETTINGS.friend, false);
-  const ok = sanitizeSettings({ friend: true, friendName: '  Toby   el  Grande ', friendCoat: 'cream' });
-  assert.equal(ok.friend, true);
-  assert.equal(ok.friendName, 'Toby el Grande');
-  assert.equal(ok.friendCoat, 'cream');
-  const bad = sanitizeSettings({ friend: 'sí', friendName: '   ', friendCoat: 'verde' });
-  assert.equal(bad.friend, false);
-  assert.equal(bad.friendName, DEFAULT_SETTINGS.friendName);
-  assert.equal(bad.friendCoat, DEFAULT_SETTINGS.friendCoat);
+test('la segunda mascota ya no existe: lo guardado de antes se descarta', () => {
+  const s = sanitizeSettings({ friend: true, friendName: 'Canela', friendSpecies: 'cuy' });
+  assert.ok(!Object.keys(s).some((k) => k.startsWith('friend')));
 });
 
 test('la mascota puede ser perro o cuy, cada una con sus colores', () => {
   assert.equal(DEFAULT_SETTINGS.species, 'dog');
-  const s = sanitizeSettings({ species: 'cuy', cuyCoat: 'negro', friendSpecies: 'cuy', friendCuyCoat: 'gris' });
-  assert.deepEqual([s.species, s.cuyCoat, s.friendSpecies, s.friendCuyCoat], ['cuy', 'negro', 'cuy', 'gris']);
+  const s = sanitizeSettings({ species: 'cuy', cuyCoat: 'negro' });
+  assert.deepEqual([s.species, s.cuyCoat], ['cuy', 'negro']);
   const bad = sanitizeSettings({ species: 'gato', cuyCoat: 'verde' });
   assert.deepEqual([bad.species, bad.cuyCoat], ['dog', 'tricolor']);
 });

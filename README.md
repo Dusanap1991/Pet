@@ -93,7 +93,7 @@ Para Windows y macOS.
   se quede quieto, gire o ladre. Al principio no siempre obedece; cada orden cumplida
   suma y, si le das un premio justo después, aprende más rápido (de Cachorro a Experto).
   Al subir de nivel aprende trucos: sacudirse, bostezar, la reverencia y hacerse el
-  dormido. Si está su amigo, a veces lo imita.
+  dormido.
 - **Posponer recordatorios**: cuando suena uno, lo primero del menú es posponerlo 5
   minutos, 15 minutos o 1 hora.
 - **Agua cuando tú quieras**: anota un vaso desde el menú o con el "+" de "Mi día", sin
@@ -113,11 +113,6 @@ Para Windows y macOS.
 - **Leer en voz alta** (opcional): los avisos y recordatorios se leen con la voz
   del sistema.
 - **Postura** (opcional): cada 40 minutos te recuerda enderezar la espalda.
-- **Un amigo**: en Ajustes (o en el menú Jugar) traes un segundo perro, con su
-  nombre y su pelaje. Llega y se presenta, va a saludar a tu perro, lo invita a
-  jugar y lo persigue, corre a su lado cuando sale detrás de la pelota y se echa
-  junto a él cuando descansa. Compiten por los premios: el primero que llega se
-  lo come. También se deja acariciar y levantar.
 - **Colgando del pellejo y cayendo sentado** (estilo realista): al levantarlo en
   alto cuelga de frente desde tu cursor; al soltarlo cae sentado mirándote y sale
   caminando. Con "siéntate" o "quieto" se sienta de frente. Además bosteza, se
@@ -209,7 +204,7 @@ Otros comandos:
 ## Otras mascotas
 
 Al principio del menú, en **Cambiar de mascota** (o en Ajustes), eliges perro o **cuy**, su
-color y su estilo; también la mascota amiga. El cuy tiene seis colores, su propia comida (zanahoria,
+color y su estilo. Siempre hay una sola mascota en pantalla. El cuy tiene seis colores, su propia comida (zanahoria,
 lechuga y pimentón), chilla en vez de ladrar y salta de alegría ("popcorn"). El resto
 funciona igual: avisos, tareas, órdenes, juegos.
 

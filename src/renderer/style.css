@@ -16,7 +16,6 @@ body {
 }
 
 #dog,
-.dog-canvas,
 .dog3d,
 .timer-pill,
 .prop-shadow,
@@ -31,7 +30,6 @@ body {
 }
 
 #dog,
-.dog-canvas,
 .dog3d {
   pointer-events: none;
 }

@@ -116,7 +116,7 @@ abstract class Item implements TreatTarget {
   landed = false;
   bounced = false;
   hidden = false;
-  /** El perro que se lo está comiendo (con dos perros, el otro ya no va). */
+  /** Quién se lo está comiendo. */
   claimedBy: object | null = null;
   readonly el: HTMLDivElement;
   readonly shadow: HTMLDivElement;

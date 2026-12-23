@@ -275,12 +275,12 @@ export class DogVideo {
     }
   }
 
-  /** Filtro de color (el amigo usa el mismo video con otro pelaje). */
+  /** Filtro de color (los otros pelajes del perro). */
   setFilter(filter: string): void {
     this.filter = filter;
   }
 
-  /** Saca los videos de la página (cuando se va el amigo). */
+  /** Saca los videos de la página (al cambiar de mascota o de color). */
   destroy(): void {
     for (const v of this.videos.values()) {
       v.pause();

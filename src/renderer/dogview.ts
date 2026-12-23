@@ -1,7 +1,6 @@
 /**
- * Un perro en pantalla: su comportamiento (Dog) y cómo se ve (dibujo, 3D o
- * video), con sus efectos (corazones, "z", migas) y su globo de texto. Así puede
- * haber más de un perro: el tuyo y su amigo.
+ * La mascota en pantalla (siempre una sola): su comportamiento (Dog) y cómo se ve (dibujo, 3D o
+ * video), con sus efectos (corazones, "z", migas) y su globo de texto.
  */
 import type { Coat, CuyCoat, DogStyle, Outfit, Species } from '../shared/types';
 import { Bubble } from './bubble';
@@ -20,7 +19,7 @@ const ORIGIN_Y = 222;
 
 /**
  * El video es de un perro colorado: para otros pelajes se le cambia el color.
- * No queda perfecto, pero se distinguen bien los dos perros.
+ * No queda perfecto, pero cada pelaje se distingue bien.
  */
 const VIDEO_FILTER: Record<Coat, string> = {
   red: '',
@@ -45,7 +44,6 @@ export class DogView {
   private look: { coat: Coat; outfit: Outfit } = { coat: 'red', outfit: null };
   private scale: number;
   private dpr = 1;
-  private gone = false;
   private kind: Species = 'dog';
   private cuyCoat: CuyCoat = 'tricolor';
   /** El cuy dibujado (los pelajes que no tienen fotos, o con otro estilo). */
@@ -57,16 +55,7 @@ export class DogView {
   /** Dónde va el gorro del perro realista (suavizado: que no tiemble con cada cuadro). */
   private hat: { x: number; y: number; a: number } | null = null;
 
-  /**
-   * `canvas`: el lienzo de este perro (si no se da, se crea uno detrás de todo,
-   * para que el amigo quede por detrás de tu perro).
-   */
-  constructor(private readonly stage: HTMLElement, canvas: HTMLCanvasElement | null, scale: number, hooks: (view: DogView) => DogHooks) {
-    if (!canvas) {
-      canvas = document.createElement('canvas');
-      canvas.className = 'dog-canvas';
-      stage.insertBefore(canvas, stage.firstChild);
-    }
+  constructor(private readonly stage: HTMLElement, canvas: HTMLCanvasElement, scale: number, hooks: (view: DogView) => DogHooks) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
     this.bubble = new Bubble(stage);
@@ -106,7 +95,6 @@ export class DogView {
 
   /** ¿El punto cae sobre el perro? En el estilo realista se usa la silueta del video. */
   hit(x: number, y: number): boolean {
-    if (this.gone) return false;
     if (this.cuy) return this.cuy.hit(x - this.dog.x, y - this.dog.y);
     return this.photo && this.video ? this.video.hitTest(x, y) : this.dog.hitTest(x, y);
   }
@@ -141,7 +129,6 @@ export class DogView {
   }
 
   async setStyle(wanted: DogStyle): Promise<void> {
-    if (this.gone) return;
     // El cuy blanco (y los otros estilos) van dibujados: no hay fotos.
     const drawn = this.kind === 'cuy' && (wanted !== 'photo' || this.cuyCoat === 'blanco');
     const style = drawn ? '2d' : wanted;
@@ -184,7 +171,6 @@ export class DogView {
     this.loading3d = true;
     try {
       const { Dog3D } = await import('./dog3d/dog3d');
-      if (this.gone) return;
       const c = document.createElement('canvas');
       c.className = 'dog3d';
       this.stage.insertBefore(c, this.canvas);
@@ -287,18 +273,5 @@ export class DogView {
     const width = Math.max(20 * scale, sh.x1 - sh.x0);
     soft((sh.x0 + sh.x1) / 2, (width / 2) * (1 - 0.25 * air), 5.5 * scale * (1 - 0.3 * air), 0.3 * fade);
     for (const f of sh.feet) soft(f.x, Math.max(6 * scale, f.w * 0.9), 2.6 * scale, 0.42 * fade);
-  }
-
-  /** Lo saca de la pantalla (cuando se va el amigo). */
-  destroy(): void {
-    this.gone = true;
-    for (const v of Object.values(this.videos)) v.destroy();
-    this.video = null;
-    this.dog3d?.dispose();
-    this.dog3d = null;
-    this.canvas3d?.remove();
-    this.canvas3d = null;
-    this.canvas.remove();
-    this.bubble.destroy();
   }
 }

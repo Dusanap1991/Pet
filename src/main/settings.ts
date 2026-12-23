@@ -54,14 +54,8 @@ export interface Settings {
   /** Perro o cuy, y el color del cuy. */
   species: Species;
   cuyCoat: CuyCoat;
-  friendSpecies: Species;
-  friendCuyCoat: CuyCoat;
   /** Compilación con que se abrió la última vez (para contar que se actualizó). */
   lastBuild: number;
-  /** Un segundo perro que juega con el primero. */
-  friend: boolean;
-  friendName: string;
-  friendCoat: Coat;
   /** Pantalla donde vive el perro; sin valor, la principal. */
   displayId?: number;
 }
@@ -103,12 +97,7 @@ export const DEFAULT_SETTINGS: Settings = {
   trainingPoints: 0,
   species: 'dog',
   cuyCoat: 'tricolor',
-  friendSpecies: 'dog',
-  friendCuyCoat: 'dorado',
   lastBuild: 0,
-  friend: false,
-  friendName: 'Canela',
-  friendCoat: 'chocolate',
 };
 
 export const WATER_GOALS = [6, 8, 10, 12] as const;
@@ -180,12 +169,9 @@ export function sanitizeSettings(raw: unknown): Settings {
   if (typeof r.postureReminders === 'boolean') out.postureReminders = r.postureReminders;
   if (typeof r.firstDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.firstDay)) out.firstDay = r.firstDay;
   if (typeof r.trainingPoints === 'number' && r.trainingPoints >= 0) out.trainingPoints = Math.min(1000, Math.round(r.trainingPoints));
-  for (const k of ['species', 'friendSpecies'] as const) if (SPECIES.some(([id]) => id === r[k])) out[k] = r[k] as Species;
-  for (const k of ['cuyCoat', 'friendCuyCoat'] as const) if (CUY_COATS.some(([id]) => id === r[k])) out[k] = r[k] as CuyCoat;
+  if (SPECIES.some(([id]) => id === r.species)) out.species = r.species as Species;
+  if (CUY_COATS.some(([id]) => id === r.cuyCoat)) out.cuyCoat = r.cuyCoat as CuyCoat;
   if (typeof r.lastBuild === 'number' && Number.isInteger(r.lastBuild) && r.lastBuild >= 0) out.lastBuild = r.lastBuild;
-  if (typeof r.friend === 'boolean') out.friend = r.friend;
-  if (typeof r.friendName === 'string') out.friendName = r.friendName.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME) || DEFAULT_SETTINGS.friendName;
-  if (COATS.some(([id]) => id === r.friendCoat)) out.friendCoat = r.friendCoat as Coat;
   if (typeof r.displayId === 'number' && Number.isFinite(r.displayId)) out.displayId = r.displayId;
   return out;
 }

@@ -33,8 +33,6 @@ export type PetEvent =
       type: 'settings'; size: PetSize; sound: boolean; name: string; coat: Coat; outfit: Outfit; style: DogStyle; speak: boolean;
       /** Tu mascota, y de qué color si es un cuy. */
       species: Species; cuyCoat: CuyCoat;
-      /** La segunda mascota (o null si no hay). */
-      friend: { name: string; coat: Coat; species: Species; cuyCoat: CuyCoat } | null;
     }
   | { type: 'eyes' }
   | { type: 'stretch' }

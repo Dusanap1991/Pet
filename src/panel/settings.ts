@@ -28,15 +28,10 @@ interface PanelSettings {
   showTimer: boolean;
   speak: boolean;
   postureReminders: boolean;
-  friend: boolean;
-  friendName: string;
-  friendCoat: string;
   species: string;
   speciesList: [string, string][];
   cuyCoat: string;
   cuyCoats: [string, string][];
-  friendSpecies: string;
-  friendCuyCoat: string;
 }
 
 const set = (patch: Partial<PanelSettings>): Promise<unknown> => panel().invoke('settings:set', patch);
@@ -47,11 +42,9 @@ const lead = $<HTMLSelectElement>('meetingLeadMin');
 const status = $<HTMLParagraphElement>('calendar-status');
 const checks = [
   'sound', 'deviceAlerts', 'taskNudges', 'quietInMeetings', 'shortcuts', 'endOfDay', 'weeklySummary', 'lateNight', 'eyeBreaks', 'costumes',
-  'dailyQuote', 'showTimer', 'speak', 'postureReminders', 'friend',
+  'dailyQuote', 'showTimer', 'speak', 'postureReminders',
 ] as const;
 const coat = $<HTMLSelectElement>('coat');
-const friendName = $<HTMLInputElement>('friendName');
-const friendCoat = $<HTMLSelectElement>('friendCoat');
 const style = $<HTMLSelectElement>('style');
 const waterGoal = $<HTMLSelectElement>('waterGoal');
 const endTime = $<HTMLInputElement>('endOfDayTime');
@@ -68,21 +61,17 @@ function showStatus(text: string, kind: 'ok' | 'error' | '' = ''): void {
 
 /** Los menús de mascota y color: se llenan una vez y muestran solo lo que corresponde. */
 function loadSpecies(s: PanelSettings): void {
-  const fill = (id: 'species' | 'cuyCoat' | 'friendSpecies' | 'friendCuyCoat', options: [string, string][]): void => {
+  const fill = (id: 'species' | 'cuyCoat', options: [string, string][]): void => {
     const el = $<HTMLSelectElement>(id);
     if (el.options.length === 0) {
       for (const [value, label] of options) el.add(new Option(label, value));
       el.addEventListener('change', () => void set({ [id]: el.value }));
     }
     el.value = s[id];
-    if (id.startsWith('friend')) el.disabled = !s.friend;
   };
   fill('species', s.speciesList);
-  fill('friendSpecies', s.speciesList);
   fill('cuyCoat', s.cuyCoats);
-  fill('friendCuyCoat', s.cuyCoats);
   for (const el of document.querySelectorAll<HTMLElement>('[data-for]')) el.hidden = el.dataset.for !== s.species;
-  for (const el of document.querySelectorAll<HTMLElement>('[data-friend]')) el.hidden = el.dataset.friend !== s.friendSpecies;
 }
 
 async function load(): Promise<void> {
@@ -94,10 +83,6 @@ async function load(): Promise<void> {
   for (const key of checks) $<HTMLInputElement>(key).checked = s[key];
   if (coat.options.length === 0) for (const [id, label] of s.coats) coat.add(new Option(label, id));
   coat.value = s.coat;
-  if (friendCoat.options.length === 0) for (const [id, label] of s.coats) friendCoat.add(new Option(label, id));
-  friendCoat.value = s.friendCoat;
-  if (document.activeElement !== friendName) friendName.value = s.friendName;
-  friendName.disabled = friendCoat.disabled = !s.friend;
   style.value = s.style;
   if (waterGoal.options.length === 0) for (const n of s.waterGoals) waterGoal.add(new Option(String(n), String(n)));
   waterGoal.value = String(s.waterGoal);
@@ -116,8 +101,6 @@ async function load(): Promise<void> {
 
 name.addEventListener('change', () => void set({ name: name.value }));
 coat.addEventListener('change', () => void set({ coat: coat.value }));
-friendName.addEventListener('change', () => void set({ friendName: friendName.value }));
-friendCoat.addEventListener('change', () => void set({ friendCoat: friendCoat.value }));
 style.addEventListener('change', () => void set({ style: style.value }));
 waterGoal.addEventListener('change', () => void set({ waterGoal: Number(waterGoal.value) }));
 endTime.addEventListener('change', () => void set({ endOfDayTime: endTime.value }));

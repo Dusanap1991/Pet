@@ -693,22 +693,17 @@ function registerPanelHandlers(): void {
     showTimer: settings.showTimer,
     speak: settings.speak,
     postureReminders: settings.postureReminders,
-    friend: settings.friend,
-    friendName: settings.friendName,
-    friendCoat: settings.friendCoat,
     species: settings.species,
     speciesList: SPECIES,
     cuyCoat: settings.cuyCoat,
     cuyCoats: CUY_COATS,
-    friendSpecies: settings.friendSpecies,
-    friendCuyCoat: settings.friendCuyCoat,
   }));
   handle('settings:set', ['settings'], (patch) => {
     if (typeof patch !== 'object' || patch === null) return false;
     const allowed = [
       'name', 'sound', 'calendarUrl', 'meetingLeadMin', 'dropFolder', 'deviceAlerts', 'taskNudges', 'quietInMeetings',
       'shortcuts', 'endOfDay', 'endOfDayTime', 'weeklySummary', 'lateNight', 'eyeBreaks', 'weatherCity', 'costumes', 'coat', 'style', 'waterGoal', 'dailyQuote', 'showTimer', 'speak', 'postureReminders',
-      'friend', 'friendName', 'friendCoat', 'species', 'cuyCoat', 'friendSpecies', 'friendCuyCoat',
+      'species', 'cuyCoat',
     ];
     const picked = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
     const next = sanitizeSettings({ ...settings, ...picked });
@@ -1005,7 +1000,7 @@ function trayImage(): Electron.NativeImage {
 function updateSettings(patch: Partial<Settings>): void {
   settings = { ...settings, ...patch };
   saveSettings(settingsFile, settings);
-  if (['size', 'sound', 'name', 'coat', 'costumes', 'weatherPlace', 'style', 'speak', 'friend', 'friendName', 'friendCoat', 'species', 'cuyCoat', 'friendSpecies', 'friendCuyCoat'].some((k) => k in patch)) sendSettings();
+  if (['size', 'sound', 'name', 'coat', 'costumes', 'weatherPlace', 'style', 'speak', 'species', 'cuyCoat'].some((k) => k in patch)) sendSettings();
   for (const w of Object.values(panels)) if (w && !w.isDestroyed()) w.webContents.send('settings:changed');
   refreshTray();
 }
@@ -1016,7 +1011,6 @@ function sendSettings(): void {
   send({
     type: 'settings', size: settings.size, sound: settings.sound, name: settings.name, coat: settings.coat, outfit, style: settings.style, speak: settings.speak,
     species: settings.species, cuyCoat: settings.cuyCoat,
-    friend: settings.friend ? { name: settings.friendName, coat: settings.friendCoat, species: settings.friendSpecies, cuyCoat: settings.friendCuyCoat } : null,
   });
 }
 
@@ -1216,31 +1210,24 @@ function words(): { pet: string; icon: string; cookie: string; bone: string; sau
 
 /** Cambiar de mascota: cada una con sus colores, a un clic. */
 function petMenu(): MenuItemConstructorOptions {
-  const pick = (which: 'mine' | 'friend'): MenuItemConstructorOptions[] => {
-    const mine = which === 'mine';
-    const now = mine ? settings.species : settings.friend ? settings.friendSpecies : null;
-    const colors = <T extends string>(species: Species, list: [T, string][], current: T, patch: (c: T) => Partial<Settings>): MenuItemConstructorOptions[] =>
-      list.map(([id, label]) => ({
-        label,
-        type: 'checkbox' as const,
-        checked: now === species && current === id,
-        click: () => updateSettings({ ...patch(id), ...(mine ? { species } : { friendSpecies: species, friend: true }) }),
-      }));
-    return [
-      { label: `${now === 'dog' ? '✓ ' : ''}🐶 Perro salchicha`, submenu: colors('dog', COATS, mine ? settings.coat : settings.friendCoat, (c) => (mine ? { coat: c } : { friendCoat: c })) },
-      { label: `${now === 'cuy' ? '✓ ' : ''}🐹 Cuy`, submenu: colors('cuy', CUY_COATS, mine ? settings.cuyCoat : settings.friendCuyCoat, (c) => (mine ? { cuyCoat: c } : { friendCuyCoat: c })) },
-    ];
-  };
+  const colors = <T extends string>(species: Species, list: [T, string][], current: T, patch: (c: T) => Partial<Settings>): MenuItemConstructorOptions[] =>
+    list.map(([id, label]) => ({
+      label,
+      type: 'checkbox' as const,
+      checked: settings.species === species && current === id,
+      click: () => updateSettings({ ...patch(id), species }),
+    }));
+  const mark = (species: Species): string => (settings.species === species ? '✓ ' : '');
   const other: Species = settings.species === 'cuy' ? 'dog' : 'cuy';
   return {
     label: '🐾 Cambiar de mascota',
     submenu: [
       { label: other === 'cuy' ? 'Cambiar al cuy' : 'Cambiar al perro salchicha', click: () => updateSettings({ species: other }) },
       { type: 'separator' },
-      ...pick('mine'),
+      { label: `${mark('dog')}🐶 Perro salchicha`, submenu: colors('dog', COATS, settings.coat, (coat) => ({ coat })) },
+      { label: `${mark('cuy')}🐹 Cuy`, submenu: colors('cuy', CUY_COATS, settings.cuyCoat, (cuyCoat) => ({ cuyCoat })) },
       { type: 'separator' },
       { label: 'Estilo', submenu: STYLES.map(([id, label]) => ({ label, type: 'radio' as const, checked: settings.style === id, click: () => updateSettings({ style: id }) })) },
-      { label: `Su amigo (${settings.friend ? settings.friendName : 'no está'})`, submenu: pick('friend') },
       { type: 'separator' },
       { label: 'Nombre y más…', click: () => openPanel('settings') },
     ],
@@ -1307,10 +1294,6 @@ function buildMenu(): Menu {
         { label: '🔴 Puntero láser (30 s)', click: () => send({ type: 'laser', seconds: 30 }) },
         { label: settings.species === 'cuy' ? '🫑 Caza de pimentones (1 min)' : '🦆 Caza de patos (1 min)', click: () => send({ type: 'hunt', on: true }) },
         { label: '🌧️ Lluvia de premios (20 s)', click: () => send({ type: 'treatRain', seconds: 20 }) },
-        { type: 'separator' },
-        settings.friend
-          ? { label: `👋 Despedir a ${settings.friendName}`, click: () => updateSettings({ friend: false }) }
-          : { label: `${settings.friendSpecies === 'cuy' ? '🐹' : '🐕'} Traer a ${settings.friendName} (un amigo para jugar)`, click: () => updateSettings({ friend: true }) },
       ],
     },
     { label: tasks.pending.length ? `Mi día (${tasks.pending.length} pendientes)…` : 'Mi día…', click: () => openPanel('day') },
