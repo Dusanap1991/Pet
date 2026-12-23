@@ -40,7 +40,7 @@ export interface Prize<T extends string> {
 }
 
 export const BEDS: Prize<BedKind>[] = [
-  { id: 'classic', label: 'Cama beige', level: 1 },
+  { id: 'classic', label: 'Cama de cotelé', level: 1 },
   { id: 'blue', label: 'Cama azul', level: 3 },
   { id: 'cloud', label: 'Cama nube', level: 6 },
   { id: 'royal', label: 'Cama real', level: 9 },

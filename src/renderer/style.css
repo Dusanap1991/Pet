@@ -50,6 +50,38 @@ body {
   display: block;
 }
 
+img.prop {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}
+
+.stack {
+  position: relative;
+}
+
+.stack img + img {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 62%;
+}
+
+/* Sombra de apoyo de las cosas de su rincón. */
+.corner-thing .under {
+  position: absolute;
+  left: 1%;
+  right: 1%;
+  bottom: -4%;
+  height: 26%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(30, 22, 16, 0.6), rgba(30, 22, 16, 0.28) 70%, rgba(30, 22, 16, 0));
+}
+
+.corner-thing .prop {
+  position: relative;
+}
+
 .treat svg {
   width: 100%;
   height: auto;

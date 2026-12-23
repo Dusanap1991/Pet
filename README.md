@@ -262,6 +262,12 @@ mezcla imágenes: **lleva cada parte del cuerpo** de una pose a la otra con una 
 (`src/renderer/morph.ts`, WebGL). Las mallas se calculan antes, con un modelo de flujo
 óptico (`scripts/clips/flows.py`); sin WebGL se usa un fundido.
 
+Los accesorios, su rincón, los teclados, la pelota y la comida de las mascotas realistas son
+fotos de objetos modelados en 3D con Blender (`scripts/props/`), con la misma luz de los
+videos. `head.py` y `things.py` los generan, `juntar.py` los recorta y anota sus medidas en
+`assets/props/medidas.json`, y `src/renderer/props.ts` los dibuja con su sombra sobre el pelo.
+Los estilos dibujados siguen con sus accesorios dibujados.
+
 La ventana del perro se compila en módulos separados: el código principal
 (`renderer.js`, ~70 KB) arranca primero; Three.js solo se carga si eliges el
 estilo 3D, y las siluetas de los videos (`src/renderer/masks.ts`) llegan aparte

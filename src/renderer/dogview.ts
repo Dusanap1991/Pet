@@ -126,6 +126,11 @@ export class DogView {
     return this.photo;
   }
 
+  /** ¿Se ve realista? (el cuy blanco y el estilo 2D van dibujados, con sus cosas) */
+  get real(): boolean {
+    return this.wardrobe.real;
+  }
+
   /** ¿El punto cae sobre el perro? En el estilo realista se usa la silueta del video. */
   hit(x: number, y: number): boolean {
     if (this.cuy) return this.cuy.hit(x - this.dog.x, y - this.dog.y);
@@ -188,6 +193,7 @@ export class DogView {
     this.setDrawnCuy(drawn);
     const dog = this.dog;
     this.photo = style === 'photo';
+    this.wardrobe.real = this.desk.real = style !== '2d';
     dog.photo = this.photo;
     dog.wear = this.photo || style === '3d' ? null : (ctx, front) => (front ? this.wardrobe.front(ctx, DOG_FRONT) : this.wardrobe.side(ctx, DOG_SIDE));
     if (this.photo) {
@@ -293,7 +299,7 @@ export class DogView {
         ctx.translate(this.hat.x, this.hat.y + 3.2 * scale);
         ctx.rotate(this.hat.a);
         ctx.scale(!eyes && lm.nose.x < lm.head.x ? -1 : 1, 1);
-        this.wardrobe.hat(ctx, 25 * scale, 3.4 * scale);
+        this.wardrobe.hat(ctx, 25 * scale, 3.4 * scale, !!eyes);
         ctx.restore();
         if (eyes) this.face = eyes.map((e) => ({ x: e.x - dog.x, y: e.y - y - this.desk.bob * deskScale }));
         else if (!this.wardrobe.changing) this.face = null;

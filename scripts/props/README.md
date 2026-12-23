@@ -1,0 +1,8 @@
+# Accesorios en 3D
+
+Se necesita Python 3.13 con `bpy` (Blender), `opencv-python-headless` y `scikit-image`:
+
+    python3 -m venv .venv && .venv/bin/pip install bpy opencv-python-headless scikit-image
+    .venv/bin/python scripts/props/head.py gorra-lado     # uno, o sin nombre: todos
+    .venv/bin/python scripts/props/things.py cama-classic
+    .venv/bin/python scripts/props/juntar.py              # recorta y junta las medidas

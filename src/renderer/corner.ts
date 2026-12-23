@@ -1,5 +1,6 @@
 /** Su rincón: la cama donde duerme, su plato y un juguete. Va detrás de la mascota y no atrapa clics. */
 import type { BedKind, Species } from '../shared/types';
+import { propHtml, shot } from './props';
 import { emptyBowl } from './treats';
 
 interface BedLook { rim: [string, string, string]; wall: string; cushion: [string, string]; deco: string; puffs?: boolean }
@@ -90,6 +91,9 @@ export class Corner {
   private readonly bowl: HTMLDivElement;
   private readonly toy: HTMLDivElement;
   private look = '';
+  /** En foto (mascota realista) o dibujado. */
+  private real = false;
+  private kind: BedKind = 'classic';
   private shown = false;
   private hop = 0;
   private hopDir = 1;
@@ -110,7 +114,7 @@ export class Corner {
     canvas.after(this.rim);
   }
 
-  set(corner: { bed: BedKind; x: number } | null, species: Species): void {
+  set(corner: { bed: BedKind; x: number } | null, species: Species, real: boolean): void {
     this.shown = !!corner;
     this.box.classList.toggle('on', this.shown);
     if (!corner) {
@@ -119,9 +123,19 @@ export class Corner {
       return;
     }
     this.at = corner.x;
-    const look = `${corner.bed}/${species}`;
+    const look = `${corner.bed}/${species}/${real}`;
     if (look === this.look) return;
     this.look = look;
+    this.real = real;
+    this.kind = corner.bed;
+    if (real) {
+      const under = '<i class="under"></i>';
+      this.bed.innerHTML = under + propHtml(`cama-${corner.bed}`);
+      this.rim.innerHTML = propHtml(`cama-${corner.bed}-borde`);
+      this.bowl.innerHTML = under + propHtml('plato');
+      this.toy.innerHTML = under + propHtml(`juguete-${species}`);
+      return;
+    }
     this.bed.innerHTML = bedSvg(corner.bed, false);
     this.rim.innerHTML = bedSvg(corner.bed, true);
     this.bowl.innerHTML = emptyBowl();
@@ -155,17 +169,19 @@ export class Corner {
     const bedX = place(GAP / 2, bed);
     const bowlX = place(GAP * 1.5 + bed, BOWL_W);
     const toyX = place(GAP * 2.5 + bed + BOWL_W, toy);
+    const ratio = (name: string, drawn: number): number => (this.real ? shot(name).h / shot(name).w : drawn);
     const put = (el: HTMLElement, x: number, units: number, ratio: number, extra = ''): void => {
       el.style.width = `${units * scale}px`;
       el.style.transform = `translate(${x.toFixed(1)}px, ${(floorY + 2 - units * ratio * scale).toFixed(1)}px)${extra}`;
     };
-    put(this.bed, bedX, bed, 62 / 210);
-    put(this.rim, bedX, bed, 62 / 210);
-    put(this.bowl, bowlX, BOWL_W, 40 / 90);
+    const bedR = ratio(`cama-${this.kind}`, 62 / 210);
+    put(this.bed, bedX, bed, bedR);
+    put(this.rim, bedX, bed, bedR);
+    put(this.bowl, bowlX, BOWL_W, ratio('plato', 40 / 90));
     this.bowl.style.visibility = bowlBusy ? 'hidden' : '';
     this.hop = Math.max(0, this.hop - dt / 0.9);
     const h = Math.abs(Math.sin(this.hop * Math.PI * 2)) * this.hop;
-    put(this.toy, toyX + this.hopDir * Math.sin(this.hop * Math.PI) * 10 * scale, toy, species === 'dog' ? 21 / 44 : 28.6 / 30, ` translateY(${(-h * 24 * scale).toFixed(1)}px) rotate(${(h * 40 * this.hopDir).toFixed(1)}deg)`);
+    put(this.toy, toyX + this.hopDir * Math.sin(this.hop * Math.PI) * 10 * scale, toy, ratio(`juguete-${species}`, species === 'dog' ? 21 / 44 : 28.6 / 30), ` translateY(${(-h * 24 * scale).toFixed(1)}px) rotate(${(h * 40 * this.hopDir).toFixed(1)}deg)`);
     this.rim.style.opacity = inBed.toFixed(2);
     this.spots = {
       bed: { x: bedX + (bed * scale) / 2, half: (bed * scale) / 2 },

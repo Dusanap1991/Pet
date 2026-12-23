@@ -1,4 +1,5 @@
 /** La pelota: se lanza con el mouse, rebota, rueda y el perro la trae de vuelta. */
+import { propHtml } from './props';
 
 export type BallHolder = 'none' | 'user' | 'dog';
 
@@ -43,7 +44,7 @@ export class Ball implements BallTarget {
   /** Para calcular con qué fuerza la lanzas. */
   private trail: { x: number; y: number; t: number }[] = [];
 
-  constructor(parent: HTMLElement, x: number, y: number, scale: number) {
+  constructor(parent: HTMLElement, x: number, y: number, scale: number, real = false) {
     this.r = 11 * scale;
     this.x = x;
     this.y = y;
@@ -51,7 +52,7 @@ export class Ball implements BallTarget {
     this.el.className = 'ball';
     this.el.style.width = `${this.r * 2}px`;
     this.el.style.height = `${this.r * 2}px`;
-    this.el.innerHTML = SVG;
+    this.el.innerHTML = real ? propHtml('pelota') : SVG;
     this.shadow = document.createElement('div');
     this.shadow.className = 'prop-shadow';
     parent.append(this.shadow, this.el);

@@ -6,6 +6,7 @@
  * donde se apoya la mascota.
  */
 import type { KeyboardKind } from '../shared/types';
+import { drawProp, propImage } from './props';
 
 export interface DeskPlan {
   /** Centro del teclado, borde de atrás, fondo, anchos (atrás y adelante) y grosor. */
@@ -89,6 +90,9 @@ export class Desk {
   private bobV = 0;
   /** Qué teclado tiene. */
   kind: KeyboardKind = 'pastel';
+  /** En foto (mascota realista) o dibujado. */
+  real = false;
+  private light: HTMLCanvasElement | null = null;
   /** Teclas por segundo (suavizado). */
   rate = 0;
   private t = 0;
@@ -204,6 +208,10 @@ export class Desk {
     ctx.save();
     ctx.globalAlpha = Math.min(1, this.show * 2);
     ctx.translate(0, (1 - this.show) * (d + thick) * 1.15);
+    if (this.real && this.drawPhoto(ctx, plan)) {
+      ctx.restore();
+      return;
+    }
     const body = (dy: number): { x: number; y: number }[] => [
       { x: cx - wBack / 2, y: back + dy }, { x: cx + wBack / 2, y: back + dy },
       { x: cx + wFront / 2, y: back + d + dy }, { x: cx - wFront / 2, y: back + d + dy },
@@ -253,6 +261,79 @@ export class Desk {
       ctx.fill();
     }
     ctx.restore();
+  }
+
+  /** El teclado en foto: el de teclas arriba, y encima un pedazo del de teclas abajo por cada tecla apretada. */
+  private drawPhoto(ctx: CanvasRenderingContext2D, plan: DeskPlan): boolean {
+    const name = `teclado-${this.kind}`;
+    if (!propImage(name) || !propImage(`${name}-abajo`)) return false;
+    const { cx, back, depth: d, wFront } = plan;
+    const glow = this.kind === 'rgb' ? this.glow() : null;
+    /** La foto se tomó con las medidas del perro (308 de ancho, 80 de fondo); el origen es el centro. */
+    const place = (draw: () => void): void => {
+      ctx.save();
+      ctx.translate(cx, back + d / 2);
+      ctx.scale(wFront / 308, d / 80);
+      draw();
+      ctx.restore();
+    };
+    const lit = (alpha: number): void => {
+      if (!glow) return;
+      ctx.globalAlpha *= alpha;
+      ctx.drawImage(glow, -165, -56, 330, 118);
+    };
+    // Sombra sobre el escritorio.
+    ctx.save();
+    ctx.filter = `blur(${(d * 0.05).toFixed(1)}px)`;
+    ctx.fillStyle = 'rgba(25,18,14,0.38)';
+    ctx.beginPath();
+    ctx.ellipse(cx, back + d * 0.98, wFront * 0.5, d * 0.17, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    place(() => {
+      drawProp(ctx, name, 10, 0);
+      lit(0.9);
+    });
+    const tall = d * 0.085, gapU = 0.02 / COLS, gapV = 0.04 / ROWS;
+    for (const k of this.keys) {
+      if (k.down < 0.04) continue;
+      const a = this.at(plan, k.u + gapU, k.v + gapV), b = this.at(plan, k.u + k.w - gapU, k.v + gapV);
+      const e = this.at(plan, k.u + k.w - gapU, k.v + 1 / ROWS - gapV), f = this.at(plan, k.u + gapU, k.v + 1 / ROWS - gapV);
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y - tall);
+      ctx.lineTo(b.x, b.y - tall);
+      ctx.lineTo(e.x, e.y - tall * 0.2);
+      ctx.lineTo(f.x, f.y - tall * 0.2);
+      ctx.closePath();
+      ctx.clip();
+      ctx.globalAlpha *= Math.min(1, k.down * 1.6);
+      place(() => {
+        drawProp(ctx, `${name}-abajo`, 10, 0);
+        lit(1);
+        lit(1);
+      });
+      ctx.restore();
+    }
+    return true;
+  }
+
+  /** La luz entre las teclas, teñida con el arcoíris que recorre el teclado. */
+  private glow(): HTMLCanvasElement | null {
+    const img = propImage('teclado-luz');
+    if (!img) return null;
+    const c = (this.light ??= document.createElement('canvas'));
+    const w = 330, h = 118;
+    if (c.width !== w) [c.width, c.height] = [w, h];
+    const g = c.getContext('2d') as CanvasRenderingContext2D;
+    g.globalCompositeOperation = 'copy';
+    const rainbow = g.createLinearGradient(0, h * 0.8, w, h * 0.2);
+    for (let i = 0; i <= 12; i++) rainbow.addColorStop(i / 12, `hsl(${((((i / 12) * 300 - this.t * 70) % 360) + 360) % 360} 100% 60%)`);
+    g.fillStyle = rainbow;
+    g.fillRect(0, 0, w, h);
+    g.globalCompositeOperation = 'destination-in';
+    g.drawImage(img, 0, 0, w, h);
+    return c;
   }
 
   /** Sombra de cada pata sobre las teclas: más tenue cuando está en el aire. */

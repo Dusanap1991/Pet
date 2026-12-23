@@ -453,7 +453,8 @@ export class Dog {
   private updateBed(dt: number): void {
     const c = this.hooks.corner();
     const d = c ? Math.abs(this.x - c.bed.x) : Infinity;
-    if (!c || this.state === 'drag' || this.state === 'fall') this.onBed = false;
+    // Comiendo al lado de la cama ya no está adentro, aunque la cola alcance a quedar encima.
+    if (!c || this.state === 'drag' || this.state === 'fall' || this.state === 'eat') this.onBed = false;
     else if (this.errand === 'bed') this.onBed = d < c.bed.half * 1.1;
     else if (this.state === 'land' && d < c.bed.half * 0.4) this.onBed = true;
     else if (d > c.bed.half) this.onBed = false;

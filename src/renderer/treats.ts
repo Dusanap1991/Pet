@@ -1,5 +1,6 @@
 import type { Species } from '../shared/types';
 import type { TreatTarget } from './dog/dog';
+import { propHtml, shot } from './props';
 
 /** Premios y comida: con sombra, volumen y luz, para que calcen con el perro realista. */
 export type TreatKind = 'cookie' | 'bone' | 'sausage';
@@ -85,6 +86,21 @@ const CUY_SVG: Record<TreatKind, { svg: string; w: number; h: number }> = {
 </svg>`,
   },
 };
+
+/** Lo mismo en foto, para las mascotas realistas: imagen y ancho. */
+const PHOTO: Record<Species, Record<TreatKind, [name: string, w: number]>> = {
+  dog: { cookie: ['galleta', 28], bone: ['hueso', 44], sausage: ['salchicha', 42] },
+  cuy: { cookie: ['zanahoria', 42], bone: ['lechuga', 42], sausage: ['pimenton', 28] },
+};
+
+function photoArt(species: Species, kind: TreatKind): { svg: string; w: number; h: number } {
+  const [name, w] = PHOTO[species][kind];
+  const s = shot(name);
+  return { svg: propHtml(name), w, h: (w * s.h) / s.w };
+}
+
+const photoBowl = (species: Species): string =>
+  `<div class="stack">${propHtml('plato')}${propHtml(`comida-${species}`, 'food')}${propHtml('plato-frente')}</div>`;
 
 const BOWL_SVG = `<svg viewBox="0 0 90 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
   <defs>
@@ -187,10 +203,10 @@ class Bowl extends Item {
   private fadeAt = 0;
   readonly kind = 'meal';
 
-  constructor(x: number, scale: number, parent: HTMLElement, species: Species) {
-    super(x, parent, 'treat bowl', species === 'cuy' ? BOWL_SVG.replace('#B8763C', '#A9D964').replace('#6E3E18', '#4C8A28').replaceAll('#8A4F22', '#7FBF45').replaceAll('#5A3214', '#3F7322') : BOWL_SVG);
+  constructor(x: number, scale: number, parent: HTMLElement, species: Species, private readonly real: boolean) {
+    super(x, parent, 'treat bowl', real ? photoBowl(species) : species === 'cuy' ? BOWL_SVG.replace('#B8763C', '#A9D964').replace('#6E3E18', '#4C8A28').replaceAll('#8A4F22', '#7FBF45').replaceAll('#5A3214', '#3F7322') : BOWL_SVG);
     this.w = 74 * scale;
-    this.h = this.w * (40 / 90);
+    this.h = this.w * (real ? shot('plato').h / shot('plato').w : 40 / 90);
     this.el.style.width = `${this.w}px`;
     this.landed = true;
     this.eatTime = 5.5;
@@ -200,8 +216,13 @@ class Bowl extends Item {
   /** Avance de la comida (0 = lleno, 1 = vacío). */
   progress(p: number): void {
     this.fill = Math.max(0, 1 - p);
-    const food = this.el.querySelector<SVGGElement>('.food');
-    if (food) {
+    const food = this.el.querySelector<SVGGElement | HTMLElement>('.food');
+    if (food && this.real) {
+      // El montón baja dentro del plato, detrás del borde de adelante.
+      const gone = 1 - this.fill;
+      food.style.transform = `translateY(${(gone * 17).toFixed(1)}%) scale(${(1 - 0.32 * gone).toFixed(3)}, ${(1 - 0.5 * gone).toFixed(3)})`;
+      food.style.opacity = String(Math.min(1, this.fill * 8));
+    } else if (food) {
       food.style.transformOrigin = '45px 26px';
       food.style.transform = `translateY(${(1 - this.fill) * 7}px) scaleX(${0.6 + 0.4 * this.fill})`;
       food.style.opacity = String(this.fill > 0.02 ? 1 : 0);
@@ -227,8 +248,14 @@ export class Treats {
   private list: Item[] = [];
   /** De quién es la comida que cae. */
   species: Species = 'dog';
+  /** En foto (mascota realista) o dibujada. */
+  real = false;
 
   constructor(private parent: HTMLElement) {}
+
+  private art(kind: TreatKind): { svg: string; w: number; h: number } | undefined {
+    return this.real ? photoArt(this.species, kind) : undefined;
+  }
 
   get active(): boolean {
     return this.list.some((t) => !t.landed);
@@ -236,7 +263,7 @@ export class Treats {
 
   /** Un premio que cae (desde arriba, donde está `x`). */
   spawn(x: number, scale: number, kind: TreatKind = 'bone', rain = false): void {
-    const t = new Treat(x, kind, scale, this.parent, this.species);
+    const t = new Treat(x, kind, scale, this.parent, this.species, this.art(kind));
     if (rain) {
       t.rain = true;
       t.eatTime = 1.05;
@@ -273,7 +300,7 @@ export class Treats {
   serve(x: number, scale: number): void {
     const old = this.list.find((t) => t instanceof Bowl) as Bowl | undefined;
     if (old) this.remove(old);
-    this.list.push(new Bowl(x, scale, this.parent, this.species));
+    this.list.push(new Bowl(x, scale, this.parent, this.species, this.real));
   }
 
   /** Hay un plato servido. */
@@ -283,7 +310,7 @@ export class Treats {
 
   /** Esconde un premio en `x`: no se ve hasta que el perro lo encuentra olfateando. */
   hide(x: number, scale: number, kind: TreatKind): void {
-    const t = new Treat(x, kind, scale, this.parent, this.species);
+    const t = new Treat(x, kind, scale, this.parent, this.species, this.art(kind));
     t.hidden = true;
     t.landed = true;
     t.el.style.visibility = 'hidden';

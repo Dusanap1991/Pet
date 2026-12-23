@@ -324,11 +324,13 @@ function handle(e: PetEvent): void {
       mainView.setLook(e.coat, e.outfit);
       mainView.setGear(e.head, e.gear);
       mainView.desk.kind = e.keyboard;
-      corner.set(e.corner, e.species);
       mainView.setSpecies(e.species, e.cuyCoat);
       treats.species = e.species;
       setVoice(e.species);
       void mainView.setStyle(e.style);
+      // Las cosas combinan con la mascota: en foto si es realista, dibujadas si es dibujo.
+      treats.real = mainView.real;
+      corner.set(e.corner, e.species, mainView.real);
       break;
     case 'eyes':
       // Regla 20-20-20: el globo se queda los 20 segundos y después da las gracias.
@@ -360,7 +362,7 @@ function handle(e: PetEvent): void {
       if (e.out && !ball) {
         // Cae desde arriba, lejos del perro, para que corra a buscarla.
         const x = dog.x < world.width / 2 ? world.width * 0.75 : world.width * 0.25;
-        ball = new Ball(stage, x, 40, scale);
+        ball = new Ball(stage, x, 40, scale, mainView.real);
         ball.vx = (Math.random() - 0.5) * 300;
       } else if (!e.out && ball) {
         ball.remove();

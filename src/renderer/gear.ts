@@ -1,10 +1,36 @@
 /** Lentes, audífonos y adornos para la cabeza. Se dibujan sobre la cabeza real del video. */
 import type { HeadKind, Outfit } from '../shared/types';
 import { drawHat } from './hats';
+import { drawProp } from './props';
 
 export type HatKind = Outfit | HeadKind | 'nightcap';
 
 type Ctx = CanvasRenderingContext2D;
+
+/** La foto de cada adorno. Los que tienen lado y frente llevan las dos. */
+const PHOTO: Partial<Record<NonNullable<HatKind>, { name: string; views: boolean; side: [x: number, y: number]; front: [x: number, y: number]; turn?: number; size?: number }>> = {
+  nightcap: { name: 'dormir', views: true, side: [0, 4.6], front: [0, 1.4], size: 1.06 },
+  santa: { name: 'navidad', views: true, side: [-1, 0.4], front: [0, -0.8], size: 1.02 },
+  witch: { name: 'bruja', views: true, side: [-0.5, 0.8], front: [0, 0.4] },
+  cap: { name: 'gorra', views: true, side: [-1, 3.4], front: [0, -0.6], size: 1.08 },
+  crown: { name: 'corona', views: true, side: [-1.5, 2.4], front: [0, 2.8], size: 0.92 },
+  bow: { name: 'mono', views: false, side: [-4.5, 0.4], front: [-7, -0.6], turn: -0.3, size: 0.68 },
+  flower: { name: 'flor', views: false, side: [-5, 1.6], front: [-8, -0.6], turn: -0.15, size: 0.6 },
+};
+
+/** El adorno en foto, sobre la mascota realista. */
+function drawPhotoHat(ctx: Ctx, kind: HatKind, w: number, front: boolean): boolean {
+  const p = kind && PHOTO[kind];
+  if (!p) return false;
+  const k = w / 24;
+  ctx.save();
+  const [x, y] = front ? p.front : p.side;
+  ctx.translate(x * k, y * k);
+  ctx.rotate(p.turn ?? 0);
+  const ok = drawProp(ctx, p.views ? `${p.name}-${front ? 'frente' : 'lado'}` : p.name, k * (p.size ?? 1), 0.55);
+  ctx.restore();
+  return ok;
+}
 
 function gradient(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, stops: [number, string][]): CanvasGradient {
   const g = ctx.createLinearGradient(x0, y0, x1, y1);
@@ -260,6 +286,8 @@ export class Wardrobe {
   private hatA = 0;
   private glassesA = 0;
   private phonesA = 0;
+  /** Accesorios en foto (mascota realista) o dibujados. */
+  real = false;
 
   update(dt: number, want: { hat: HatKind; glasses: boolean; phones: boolean }): void {
     const step = (v: number, on: boolean, up = 0.3, down = 0.14): number => Math.max(0, Math.min(1, v + (on ? dt / up : -dt / down)));
@@ -284,9 +312,10 @@ export class Wardrobe {
   }
 
   /** `sink`: cuánto se hunde en el pelo (gorra, corona y gorro de dormir van más calados). */
-  hat(ctx: Ctx, w: number, sink = 0): void {
+  hat(ctx: Ctx, w: number, sink = 0, front = false): void {
     const deep = this.kind === 'cap' || this.kind === 'crown' || this.kind === 'nightcap';
     this.fade(ctx, this.hatA, () => {
+      if (this.real && drawPhotoHat(ctx, this.kind, w, front)) return;
       if (deep) ctx.translate(0, sink);
       drawHead(ctx, this.kind, this.kind === 'cap' || this.kind === 'nightcap' ? w * 1.14 : w);
     });
@@ -294,8 +323,12 @@ export class Wardrobe {
 
   /** Lentes y audífonos de frente (y el adorno, si `hat`). */
   front(ctx: Ctx, h: FrontHead, hat = true): void {
-    this.fade(ctx, this.glassesA, () => drawGlasses(ctx, h.gap));
+    this.fade(ctx, this.glassesA, () => {
+      if (!this.real || !drawProp(ctx, 'lentes', h.gap / 20, 0.45)) drawGlasses(ctx, h.gap);
+    });
     this.fade(ctx, this.phonesA, () => {
+      // Un modelo para cada cabeza: la del cuy es más redonda.
+      if (this.real && drawProp(ctx, h.top < -0.7 * h.gap ? 'audifonos-cuy' : 'audifonos-dog', h.gap / 20, 0.55)) return;
       ctx.translate(0, h.earY);
       drawHeadphonesFront(ctx, h.half, h.top - h.earY);
     });
