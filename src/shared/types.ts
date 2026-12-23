@@ -26,6 +26,10 @@ export type PetEvent =
   /** Caza de patos (perro) o de pimentones (cuy). */
   | { type: 'hunt'; on: boolean }
   | { type: 'laser'; seconds: number }
+  /** Trabaja contigo: `solo` = se lo pediste desde el menú y escribe por su cuenta. */
+  | { type: 'work'; on: boolean; solo: boolean }
+  /** Apretaste `n` teclas (no se sabe cuáles). */
+  | { type: 'keys'; n: number }
   | { type: 'water' }
   | { type: 'reminder'; text: string }
   | { type: 'notice'; text: string }

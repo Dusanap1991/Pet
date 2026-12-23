@@ -10,7 +10,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 /** apps = solo con programas de oficina; any = siempre que escribas. */
 export type WorkMode = 'apps' | 'any' | 'off';
 export const WORK_MODES: [WorkMode, string][] = [
-  ['apps', 'En Word, Excel y otros de oficina'],
+  ['apps', 'En Word, Excel y similares'],
   ['any', 'Siempre que escriba'],
   ['off', 'No'],
 ];

@@ -6,6 +6,7 @@ import type { Coat, CuyCoat, DogStyle, Outfit, Species } from '../shared/types';
 import { Bubble } from './bubble';
 import { Dog, type DogHooks, type World } from './dog/dog';
 import type { Dog3D } from './dog3d/dog3d';
+import { Desk, drawnDesk, type DeskPlan } from './desk';
 import { DogVideo } from './dogvideo';
 import { Cuy } from './cuy/cuy';
 import { Fx } from './fx';
@@ -28,6 +29,16 @@ const VIDEO_FILTER: Record<Coat, string> = {
   cream: 'brightness(1.32) saturate(0.5) sepia(0.2)',
   dapple: 'saturate(0.3) brightness(0.92) contrast(1.1)',
 };
+
+/** Color de las patitas dibujadas sobre el teclado: [pelo, contorno]. */
+const DRAWN_PAW: Record<Coat, [string, string]> = {
+  red: ['#b8693a', '#4a2614'],
+  chocolate: ['#7b4a30', '#33190e'],
+  blacktan: ['#c07a3e', '#1c1614'],
+  cream: ['#ecd6ae', '#7a5a35'],
+  dapple: ['#a9a4a3', '#3a3536'],
+};
+const CUY_PAW: [string, string] = ['#f3c4bd', '#a86f68'];
 
 export class DogView {
   readonly dog: Dog;
@@ -52,6 +63,8 @@ export class DogView {
   /** De qué pelaje son los videos del cuy que están cargados. */
   private cuyVideo: CuyCoat | null = null;
   private drawnAt = 0;
+  /** Su teclado, para cuando trabaja contigo. */
+  readonly desk = new Desk();
   /** Dónde va el gorro del perro realista (suavizado: que no tiemble con cada cuadro). */
   private hat: { x: number; y: number; a: number } | null = null;
 
@@ -196,12 +209,18 @@ export class DogView {
   render(now: number, world: World): void {
     const { dog, ctx, scale } = this;
     const live = this.photo && this.video ? this.video : null;
+    const plan = live ? live.deskPlan : drawnDesk(this.cuy ? 26 * dog.facing : 0);
+    const deskScale = live ? live.deskScale(scale) : scale;
+    this.desk.update(Math.min(0.05, this.drawnAt ? (now - this.drawnAt) / 1000 : 0.016), dog.atDesk && (!live || live.atFront), plan);
+    // Con el teclado delante, la mascota queda un poco más arriba (más atrás).
+    const rise = dog.dragging ? 0 : (plan.back + plan.depth + plan.thick) * deskScale * this.desk.show;
+    const y = dog.y - rise;
     if (live) {
-      live.update(dog.videoView(), dog.x, dog.y, scale);
+      live.update(dog.videoView(), dog.x, y, scale);
       // Sin un cuadro nuevo listo se deja lo que había: el perro nunca desaparece.
       if (!live.drawable) return;
     }
-    const boxTransform = `translate(${dog.x - ORIGIN_X * scale}px, ${dog.y - ORIGIN_Y * scale}px)`;
+    const boxTransform = `translate(${dog.x - ORIGIN_X * scale}px, ${y - ORIGIN_Y * scale}px)`;
     this.canvas.style.transform = boxTransform;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, BOX_W * scale, BOX_H * scale);
@@ -212,16 +231,18 @@ export class DogView {
       dog.headHint = this.cuy.head();
       dog.mouthHint = this.cuy.mouth();
     } else if (live) {
-      this.drawVideoShadow(live, world);
-      live.draw(ctx, dog.x, dog.y);
+      if (this.desk.show < 0.5) this.drawVideoShadow(live, world);
+      live.draw(ctx, dog.x, y, this.desk);
       const lm = live.landmarks();
       if (lm && this.look.outfit) {
         const f = dog.facing;
         // La inclinación sale de la línea entre lo alto de la cabeza y la nariz.
         const a = Math.max(-0.5, Math.min(0.9, Math.atan2(lm.nose.y - lm.head.y, Math.abs(lm.nose.x - lm.head.x) + 1) - 0.62));
-        const at = { x: lm.head.x - dog.x, y: lm.head.y - dog.y, a: Math.abs(lm.nose.x - lm.head.x) < 12 * scale ? 0 : a * Math.sign(lm.nose.x - lm.head.x || f) };
+        const at = { x: lm.head.x - dog.x, y: lm.head.y - y, a: Math.abs(lm.nose.x - lm.head.x) < 12 * scale ? 0 : a * Math.sign(lm.nose.x - lm.head.x || f) };
+        // En el aire se mueve rápido: el gorro lo sigue de cerca.
+        const follow = dog.dragging || dog.stateName === 'fall' ? 0.8 : 0.3;
         const near = this.hat && Math.hypot(at.x - this.hat.x, at.y - this.hat.y) < 26 * scale;
-        this.hat = near ? { x: this.hat!.x + (at.x - this.hat!.x) * 0.3, y: this.hat!.y + (at.y - this.hat!.y) * 0.3, a: this.hat!.a + (at.a - this.hat!.a) * 0.2 } : at;
+        this.hat = near ? { x: this.hat!.x + (at.x - this.hat!.x) * follow, y: this.hat!.y + (at.y - this.hat!.y) * follow, a: this.hat!.a + (at.a - this.hat!.a) * 0.2 } : at;
         ctx.save();
         ctx.translate(this.hat.x, this.hat.y + 3.2 * scale);
         ctx.rotate(this.hat.a);
@@ -231,8 +252,8 @@ export class DogView {
       }
       if (lm) {
         // Globos y corazones sobre la cabeza real; la pelota y las migas, en la boca real.
-        dog.headHint = { x: lm.head.x - dog.x, y: lm.head.y - dog.y + 14 * scale };
-        dog.mouthHint = { x: lm.nose.x - dog.x - 6 * scale * dog.facing, y: lm.nose.y - dog.y + 7 * scale };
+        dog.headHint = { x: lm.head.x - dog.x, y: lm.head.y - y + 14 * scale };
+        dog.mouthHint = { x: lm.nose.x - dog.x - 6 * scale * dog.facing, y: lm.nose.y - y + 7 * scale };
       }
     } else if (this.dog3d && dog.style3d && this.canvas3d) {
       this.canvas3d.style.transform = boxTransform;
@@ -240,10 +261,27 @@ export class DogView {
     } else {
       dog.draw(ctx);
     }
+    if (this.desk.show > 0) this.drawDesk(plan, deskScale, live);
     this.drawnAt = now;
     this.fx.draw(ctx);
     const head = dog.headOffset();
-    this.bubble.update(now, dog.x + head.x, dog.y + head.y - 22 * scale, world.width);
+    this.bubble.update(now, dog.x + head.x, y + head.y - 22 * scale, world.width);
+  }
+
+  /** El teclado tapa los pies; las patas delanteras van encima, sobre las teclas. */
+  private drawDesk(plan: DeskPlan, k: number, live: DogVideo | null): void {
+    const { ctx, desk } = this;
+    ctx.save();
+    ctx.scale(k, k);
+    desk.draw(ctx, plan);
+    if (live) {
+      desk.drawPawShadows(ctx, plan);
+      live.drawPaws(ctx, desk);
+    } else {
+      const [fur, line] = this.cuy ? CUY_PAW : DRAWN_PAW[this.look.coat];
+      desk.drawPaws(ctx, plan, fur, line);
+    }
+    ctx.restore();
   }
 
   /** Sombra del perro realista: una suave bajo el cuerpo y una más oscura bajo cada pata apoyada. */

@@ -10,6 +10,8 @@ import dogManifest from '../../assets/dog/manifest.json';
 import cuyManifest from '../../assets/cuy/manifest.json';
 import type { Species } from '../shared/types';
 import type { DogState } from './dog/dog';
+import { PHOTO_DESK, type Desk, type DeskPlan } from './desk';
+import { PawWarp } from './paws';
 import type { Mask, MaskTable, Transitions } from './masks';
 import { Morpher, STAGE, type MorphSide } from './morph';
 
@@ -101,6 +103,8 @@ const TURN_RATE = 1.9;
 const FAST_TURN_RATE = 3;
 
 export interface VideoView {
+  /** Sentado frente a su teclado. */
+  working: boolean;
   state: DogState;
   posture: 'stand' | 'sit' | 'lie' | 'sleep';
   facing: 1 | -1;
@@ -166,6 +170,8 @@ const FRONT_CLIPS = new Set<ClipName>(['colgando', 'frente', 'ladear']);
 /** Miradas: hasta qué cuadros está de frente (ahí se demora mientras el mouse siga encima). */
 const LOOKS: Partial<Record<ClipName, [number, number]>> = { mirar: [17, 27], mirarSentado: [17, 27], mirarEchado: [17, 27], ladear: [14, 26] };
 const HOLD_RATE = 0.3;
+/** Trabajando, el perro se queda más rato en la parte del video en que mira hacia abajo, al teclado. */
+const WORK_GAZE: Partial<Record<Species, [number, number]>> = { dog: [46, 68] };
 
 /** Cuánto demora en pasar de una pose a otra: más si las poses son más distintas. */
 const MORPH_MIN_MS = 140;
@@ -228,7 +234,7 @@ export class DogVideo {
   private readonly pack: Pack;
 
   /** `folder`: subcarpeta con los videos de otro pelaje (mismas poses y siluetas, otro color). */
-  constructor(species: Species, private readonly folder = '') {
+  constructor(private readonly species: Species, private readonly folder = '') {
     this.pack = PACKS[species];
     this.pack.load();
     for (const name of Object.keys(this.pack.clips) as ClipName[]) {
@@ -773,6 +779,11 @@ export class DogVideo {
     const arriving = this.fading !== null && !MOVING_CLIPS.has(name);
     if (arriving) this.videos.get(name)!.playbackRate = this.rate * 0.3;
     else if (!gaze) this.videos.get(name)!.playbackRate = this.rate;
+    const down = view.working && name === 'frente' ? WORK_GAZE[this.species] : undefined;
+    if (down && !arriving) {
+      const f = this.frameOf(name);
+      this.videos.get(name)!.playbackRate = f >= down[0] && f <= down[1] ? 0.4 : 1.5;
+    }
     if (gaze && !arriving) {
       const f = this.frameOf(name);
       this.videos.get(name)!.playbackRate = view.hovering && f >= gaze[0] && f <= gaze[1] ? HOLD_RATE : 1.1;
@@ -818,7 +829,7 @@ export class DogVideo {
    * Dibuja al perro. `ctx` tiene el origen en su punto de apoyo (`ox`, `oy` en la ventana).
    * Todo sale de un solo lienzo: nunca hay un instante sin perro ni dos a medias.
    */
-  draw(ctx: CanvasRenderingContext2D, ox: number, oy: number): void {
+  draw(ctx: CanvasRenderingContext2D, ox: number, oy: number, desk: Desk | null = null): void {
     const name = this.current;
     if (!name) return;
     const p = this.place;
@@ -848,7 +859,52 @@ export class DogVideo {
         this.blend(ctx, from, to, t, mirror);
       }
     } else {
-      ctx.drawImage(this.videos.get(name)!, 0, 0, clip.width, clip.height);
+      const warp = desk && desk.show > 0 && this.atFront ? this.warp(desk, false) : null;
+      ctx.drawImage(warp ?? this.videos.get(name)!, 0, 0, clip.width, clip.height);
+    }
+    ctx.restore();
+  }
+
+  // --------------------------------------------------- frente al teclado
+
+  /** Ya está sentado de frente, quieto: se puede poner el teclado. */
+  get atFront(): boolean {
+    return this.current === 'frente' && !this.fading && !this.queue.length;
+  }
+
+  get deskPlan(): DeskPlan {
+    return PHOTO_DESK[this.species];
+  }
+
+  /** Píxeles de la ventana por cada píxel del video de frente. */
+  deskScale(scale: number): number {
+    return ((DOG_LENGTH_UNITS * scale) / this.pack.lengthPx) * this.pack.clips.frente.zoom;
+  }
+
+  private warp(desk: Desk, only: boolean): HTMLCanvasElement | null {
+    const c = this.pack.clips.frente;
+    const plan = this.deskPlan;
+    const w = PawWarp.get();
+    const ok = w?.draw(this.videos.get('frente')!, c.width, c.height, c.anchorX, c.anchorY, plan, [desk.pawOffset(0, plan), desk.pawOffset(1, plan)], desk.bob, only);
+    return ok ? w!.canvas : null;
+  }
+
+  /** Las patas, por encima del teclado. `ctx`: origen en el punto de apoyo, a escala del video. */
+  drawPaws(ctx: CanvasRenderingContext2D, desk: Desk): void {
+    if (!this.atFront) return;
+    const c = this.pack.clips.frente;
+    const img = this.warp(desk, true);
+    ctx.save();
+    if (this.filter) ctx.filter = this.filter;
+    if (img) ctx.drawImage(img, -c.anchorX, -c.anchorY, c.width, c.height);
+    else {
+      // Sin WebGL: el pedazo de video de cada pata, que sube y baja entero.
+      const video = this.videos.get('frente')!;
+      this.deskPlan.paws.forEach((p, i) => {
+        const [, dy] = desk.pawOffset(i as 0 | 1, this.deskPlan);
+        const top = this.deskPlan.back - 4, w = p.right - p.left, h = -top + 8;
+        ctx.drawImage(video, c.anchorX + p.left, c.anchorY + top, w, h, p.left, top + Math.min(0, dy) * 0.6, w, h);
+      });
     }
     ctx.restore();
   }

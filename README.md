@@ -105,6 +105,10 @@ Para Windows y macOS.
 - **Caza de patos** (o **de pimentones**, si tienes un cuy): 10 blancos en 6 rondas, con
   tiros contados. El perro corre a buscar los patos que caen y se le escapan volando; el
   cuy se come los pimentones. Está en Jugar; se sale con Esc o clic derecho, y guarda tu récord.
+- **Trabaja contigo**: cuando escribes en Word, Excel u otro programa de oficina, se va
+  a un rincón, saca su teclado y aprieta una tecla cada vez que tú aprietas una. Al
+  dejar de escribir lo guarda y sigue con lo suyo. En Ajustes eliges si lo hace solo
+  en esos programas, siempre que escribas o nunca; y en el menú, "Ponte a trabajar".
 - **Calculadora en la nota rápida**: escribe "12*8", "15% de 2300" o "cuánto es 3^4"
   y te responde el resultado.
 - **Cuentas regresivas**: en "Mi día" agregas fechas (vacaciones, cumpleaños…); te
@@ -124,9 +128,10 @@ abrir al iniciar sesión.
 
 ## Privacidad
 
-La única señal que lee del sistema es **cuántos segundos llevas sin tocar teclado
+Lo que lee del sistema es **cuántos segundos llevas sin tocar teclado
 o mouse** (para saber si te fuiste) y la posición del cursor (para saber si está
-sobre el perro). No registra teclas, no pide permisos de accesibilidad ni de
+sobre el perro). Para trabajar contigo mira el nombre del programa que está al frente y
+**cuántas** teclas aprietas, nunca cuáles, y no lo guarda (se apaga en Ajustes). No registra lo que escribes, no pide permisos de accesibilidad ni de
 grabación de pantalla. En macOS, para saber si hay algo en pantalla completa, mira
 la posición y el tamaño de las ventanas abiertas, nunca su contenido ni su título.
 Solo se conecta a internet para consultar en GitHub si hay

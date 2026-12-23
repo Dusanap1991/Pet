@@ -10,7 +10,9 @@ export type DogState =
   | 'idle' | 'walk' | 'sniff' | 'run' | 'sit' | 'lie' | 'sleep'
   | 'alert' | 'eat' | 'happy' | 'bark' | 'drag' | 'fall' | 'land'
   | 'fetch' | 'pickup' | 'carry'
-  | 'bow' | 'chase' | 'yawn' | 'stretch' | 'shake' | 'spin' | 'search';
+  | 'bow' | 'chase' | 'yawn' | 'stretch' | 'shake' | 'spin' | 'search'
+  /** Sentado de frente, escribiendo en su teclado. */
+  | 'work';
 
 type Posture = 'stand' | 'sit' | 'lie' | 'sleep';
 
@@ -96,7 +98,7 @@ const WAG: Record<DogState, [number, number]> = {
   lie: [0.06, 3], sleep: [0, 2], alert: [0.04, 4], eat: [0.45, 13], happy: [0.6, 17],
   bark: [0.3, 12], drag: [0, 4], fall: [0, 4], land: [0.12, 6],
   fetch: [0.3, 11], pickup: [0.4, 12], carry: [0.5, 13],
-  bow: [0.6, 16], chase: [0.45, 14], search: [0.35, 10], yawn: [0.05, 3], stretch: [0.35, 9], shake: [0.2, 8], spin: [0.5, 15],
+  bow: [0.6, 16], chase: [0.45, 14], search: [0.35, 10], yawn: [0.05, 3], stretch: [0.35, 9], shake: [0.2, 8], spin: [0.5, 15], work: [0.2, 6],
 };
 
 function distToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
@@ -183,6 +185,15 @@ export class Dog {
   /** Estilo realista: ¿todavía está girando o parándose? */
   photoBusy: (() => boolean) | null = null;
   private waitT = 0;
+  /** Hay que trabajar (estás escribiendo), y si ya está instalado con su teclado. */
+  private workWant = false;
+  private desk = false;
+  /** Va corriendo a su rincón a trabajar. */
+  private workGo = false;
+  /** Lo moviste mientras trabajaba: sigue ahí, no vuelve al rincón. */
+  private workHere = false;
+  /** Mientras sea > 0 no se pone a trabajar (respiración, estiramiento). */
+  private workHold = 0;
   /** Mientras sea > 0 y esté sentado, te mira de frente (cumpliendo una orden). */
   private faceUserT = 0;
   /** El mouse está encima (lo avisa la ventana). */
@@ -283,7 +294,8 @@ export class Dog {
       moving: this.movingT > 0,
       hanging: (this.state === 'drag' && this.frontOn) || (this.state === 'fall' && this.frontFall),
       landFront: this.state === 'land' && this.frontFall,
-      faceUser: this.faceUserT > 0 && this.posture === 'sit',
+      faceUser: (this.faceUserT > 0 || this.desk) && this.posture === 'sit',
+      working: this.atDesk,
       sway: this.rot,
       looking: this.lookT > 0 && ['idle', 'sit', 'lie', 'alert', 'happy'].includes(this.state),
       hovering: this.hovering,
@@ -366,7 +378,10 @@ export class Dog {
     this.stateT = 0;
     this.stateDur = dur;
     this.fxTimer = 0;
+    this.desk = state === 'work' || (state === 'happy' && this.desk);
+    if (state !== 'run') this.workGo = false;
     switch (state) {
+      case 'work':
       case 'sit': this.posture = 'sit'; break;
       case 'lie': this.posture = 'lie'; break;
       case 'sleep': this.posture = 'sleep'; break;
@@ -387,6 +402,7 @@ export class Dog {
   /** Vuelve a la rutina después de una interrupción (caricia, ladrido). */
   private resume(): void {
     if (this.awayMode) this.enter('lie', 1.2);
+    else if (this.desk) this.enter('work');
     else if (this.posture === 'sit') this.enter('sit', rand(4, 9));
     else if (this.posture === 'lie' || this.posture === 'sleep') this.enter('lie', rand(5, 12));
     else this.enter('idle', rand(1, 3));
@@ -424,8 +440,39 @@ export class Dog {
     this.posture = 'stand';
   }
 
-  get resting(): boolean {
-    return this.state === 'lie' || this.state === 'sleep';
+  /** Empieza o termina de trabajar contigo. */
+  setWorking(on: boolean): void {
+    if (on === this.workWant) return;
+    this.workWant = on;
+    if (!on) this.workHere = false;
+    // Estaba en camino: ya no hace falta.
+    if (!on && this.workGo) {
+      this.comeX = null;
+      this.enter('idle', rand(1, 2));
+    }
+  }
+
+  /** Está sentado frente a su teclado (y no lo está guardando). */
+  get atDesk(): boolean {
+    return this.desk && this.workWant && this.workHold <= 0;
+  }
+
+  /** Va a su lugar de trabajo: el rincón más cercano, para no tapar tu documento. */
+  private noticeWork(): boolean {
+    if (!this.workWant || this.workHold > 0 || this.stayT > 0 || this.awayMode) return false;
+    const [lo, hi] = this.bounds();
+    const margin = 45 * this.scale;
+    const left = this.x < (lo + hi) / 2;
+    const spot = left ? Math.min(lo + margin, hi) : Math.max(hi - margin, lo);
+    if (this.workHere || Math.abs(this.x - spot) < 90 * this.scale) {
+      this.enter('work');
+      return true;
+    }
+    this.goalTreat = null;
+    this.comeX = spot;
+    this.enter('run');
+    this.workGo = true;
+    return true;
   }
 
   get stateName(): DogState {
@@ -435,12 +482,14 @@ export class Dog {
   /** Durante la rutina de estiramiento: se estira o se queda tranquilo a tu lado. */
   stretchAlong(): void {
     if (this.state === 'drag' || this.state === 'fall') return;
+    this.workHold = 25;
     this.enter('stretch', 2);
   }
 
   /** Durante la respiración guiada: se echa tranquilo a tu lado. */
   restAlong(): void {
     if (this.state === 'drag' || this.state === 'fall') return;
+    this.workHold = 70;
     this.enter('lie', 70);
   }
 
@@ -473,7 +522,7 @@ export class Dog {
     if (['run', 'alert', 'bow', 'chase', 'fetch', 'pickup', 'carry', 'spin'].includes(this.state)) return;
     this.enter('happy', 1.9);
     // Sentado o echado, te mira mientras lo acaricias.
-    if (this.posture !== 'stand') this.lookT = 1.9;
+    if (this.posture !== 'stand' && !this.desk) this.lookT = 1.9;
     this.spawnHeart();
   }
 
@@ -482,6 +531,7 @@ export class Dog {
     this.grabDY = cy - this.y;
     this.vx = 0;
     this.vy = 0;
+    if (this.workWant) this.workHere = true;
     this.enter('drag');
   }
 
@@ -527,7 +577,7 @@ export class Dog {
 
   onAway(): void {
     this.awayMode = true;
-    if (this.state === 'idle' || this.state === 'walk' || this.state === 'sniff' || this.state === 'sit') {
+    if (this.state === 'idle' || this.state === 'walk' || this.state === 'sniff' || this.state === 'sit' || this.state === 'work') {
       this.enter('lie', 1.2);
     } else if (this.state === 'lie') {
       this.stateDur = Math.min(this.stateDur, this.stateT + 1.2);
@@ -578,6 +628,7 @@ export class Dog {
     this.stateT += dt;
     this.movingT = Math.max(0, this.movingT - dt);
     this.faceUserT = Math.max(0, this.faceUserT - dt);
+    this.workHold = Math.max(0, this.workHold - dt);
     this.updateLook(dt);
 
     this.trackCursor(dt, world);
@@ -628,7 +679,7 @@ export class Dog {
     else if (lift < (this.photo ? 2 : FRONT_OFF)) this.frontOn = false;
     if (this.state !== 'fall' && this.state !== 'land') this.frontFall = false;
     const ease = (rate: number): number => 1 - Math.exp(-rate * dt);
-    this.front += ((this.frontOn || this.frontFall ? 1 : 0) - this.front) * ease(this.style3d ? 7 : 14);
+    this.front += ((this.frontOn || this.frontFall || (this.desk && !this.photo && !this.other) ? 1 : 0) - this.front) * ease(this.style3d ? 7 : 14);
     const relaxed = (this.state === 'idle' || this.state === 'sit' || this.state === 'lie' || this.state === 'happy' || this.state === 'bark' || this.state === 'yawn');
     this.turn += ((relaxed ? 1 : 0) - this.turn) * ease(2.5);
     const held = this.state === 'drag';
@@ -679,22 +730,26 @@ export class Dog {
     switch (this.state) {
       case 'idle':
         if (this.noticeTreat() || this.noticeHidden() || this.noticeLaser() || this.noticeBall() || this.noticeCursor()) return;
+        if (this.stateT > 0.3 && this.noticeWork()) return;
         this.turnTowardCursor(dt);
         if (this.stateT >= this.stateDur) this.chooseFromIdle();
         break;
 
       case 'walk':
         if (this.noticeTreat() || this.noticeHidden() || this.noticeLaser() || this.noticeBall() || this.noticeCursor()) return;
+        if (this.noticeWork()) return;
         if (this.moveToward(dt, 42)) this.enter('idle', rand(1.5, 5));
         break;
 
       case 'sniff':
         if (this.noticeTreat() || this.noticeHidden() || this.noticeLaser() || this.noticeBall() || this.noticeCursor()) return;
+        if (this.noticeWork()) return;
         if (this.moveToward(dt, 20)) this.enter('idle', rand(1.5, 4));
         break;
 
       case 'sit':
         if (this.noticeTreat() || this.noticeHidden() || this.noticeLaser() || this.noticeBall() || this.noticeCursor()) return;
+        if (this.stateT > 0.3 && this.noticeWork()) return;
         if (this.stateT >= this.stateDur) {
           const r = Math.random();
           if (this.awayMode || this.focusMode || r < 0.3) this.enter('lie', rand(8, 18));
@@ -705,6 +760,7 @@ export class Dog {
 
       case 'lie':
         if (this.noticeTreat() || this.noticeHidden() || this.noticeLaser() || this.noticeBall()) return;
+        if (this.stateT > 0.3 && this.noticeWork()) return;
         if (this.stateT >= this.stateDur) {
           const r = Math.random();
           if (this.awayMode) this.enter('sleep');
@@ -716,7 +772,7 @@ export class Dog {
         break;
 
       case 'sleep':
-        if (!this.awayMode && this.noticeTreat()) return;
+        if (!this.awayMode && (this.noticeTreat() || this.noticeWork())) return;
         this.fxTimer -= dt;
         if (this.fxTimer <= 0) {
           const h = this.headOffset();
@@ -724,6 +780,13 @@ export class Dog {
           this.fxTimer = 1.5;
         }
         if (!this.awayMode && this.stateT >= this.stateDur) this.enter('lie', rand(2, 4));
+        break;
+
+      case 'work':
+        if (this.noticeTreat() || this.noticeHidden() || this.noticeLaser() || this.noticeBall()) return;
+        // Al terminar guarda el teclado y recién ahí se levanta.
+        if (this.atDesk) this.stateDur = this.stateT + 0.35;
+        else if (this.stateT >= this.stateDur) this.enter('idle', rand(1, 2.5));
         break;
 
       case 'alert':
@@ -737,6 +800,10 @@ export class Dog {
           this.targetX = this.comeX;
           if (this.moveToward(dt, 200)) {
             this.comeX = null;
+            if (this.workGo) {
+              this.enter('work');
+              break;
+            }
             const w = this.world;
             if (w.cursorKnown) this.facing = w.cursorX >= this.x ? 1 : -1;
             this.enter('happy', 1.4);
@@ -1485,7 +1552,7 @@ export class Dog {
     const s = this.scale;
     const height = this.world.floorY - this.y;
     const air = clamp(height / (130 * s), 0, 1);
-    if (air < 1) {
+    if (air < 1 && !this.desk) {
       ctx.save();
       ctx.globalAlpha = 0.16 * (1 - air);
       ctx.fillStyle = '#000';

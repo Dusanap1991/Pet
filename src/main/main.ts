@@ -28,6 +28,7 @@ import { MeetingAlerts, currentMeeting, normalizeCalendarUrl, parseCalendar, typ
 import { DeviceMonitor, type DeviceAlert } from './device';
 import { cleanPaths, moveFiles } from './files';
 import { HabitStore } from './habits';
+import { WORK_MODES, WorkTracker, watchWork } from './work';
 import { isFullscreen, watchWindows, type WindowRect } from './fullscreen';
 import { Mood, foodLabel, joyLabel } from './mood';
 import { Pomodoro, POMODORO } from './pomodoro';
@@ -91,6 +92,11 @@ let reminderWin: BrowserWindow | null = null;
 let userHidden = false;
 let hideUntil: number | null = null;
 /** Hay una app en pantalla completa sobre la pantalla del perro (solo se detecta en macOS). */
+/** Trabaja contigo: cuándo escribe, y hasta cuándo si se lo pediste desde el menú. */
+const work = new WorkTracker();
+let stopWork: (() => void) | null = null;
+let soloUntil = 0;
+let workSent = '';
 let fullscreenNow = false;
 let fullscreenClear: NodeJS.Timeout | undefined;
 let lastWindows: WindowRect[] = [];
@@ -693,6 +699,8 @@ function registerPanelHandlers(): void {
     showTimer: settings.showTimer,
     speak: settings.speak,
     postureReminders: settings.postureReminders,
+    workMode: settings.workMode,
+    workModes: WORK_MODES,
     species: settings.species,
     speciesList: SPECIES,
     cuyCoat: settings.cuyCoat,
@@ -702,7 +710,7 @@ function registerPanelHandlers(): void {
     if (typeof patch !== 'object' || patch === null) return false;
     const allowed = [
       'name', 'sound', 'calendarUrl', 'meetingLeadMin', 'dropFolder', 'deviceAlerts', 'taskNudges', 'quietInMeetings',
-      'shortcuts', 'endOfDay', 'endOfDayTime', 'weeklySummary', 'lateNight', 'eyeBreaks', 'weatherCity', 'costumes', 'coat', 'style', 'waterGoal', 'dailyQuote', 'showTimer', 'speak', 'postureReminders',
+      'shortcuts', 'endOfDay', 'endOfDayTime', 'weeklySummary', 'lateNight', 'eyeBreaks', 'weatherCity', 'costumes', 'coat', 'style', 'waterGoal', 'dailyQuote', 'showTimer', 'speak', 'postureReminders', 'workMode',
       'species', 'cuyCoat',
     ];
     const picked = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
@@ -713,6 +721,7 @@ function registerPanelHandlers(): void {
     const shortcutsChanged = next.shortcuts !== settings.shortcuts;
     if (cityChanged) next.weatherPlace = null;
     updateSettings(next);
+    watchTyping();
     if (shortcutsChanged) registerShortcuts();
     if (cityChanged && next.weatherCity) void locate(next.weatherCity).catch(() => {});
     if (renamed && next.name) send({ type: 'notice', text: `¡Me encanta! Ahora me llamo ${next.name}.` });
@@ -1284,6 +1293,7 @@ function buildMenu(): Menu {
         click: () => send({ type: 'command', cmd, chance: obeyChance(settings.trainingPoints) }),
       })),
     },
+    { label: soloUntil > Date.now() ? '⌨️ Dejar de trabajar' : '⌨️ Ponte a trabajar (10 min)', enabled: shown, click: toggleSolo },
     {
       label: 'Jugar',
       enabled: shown,
@@ -1455,7 +1465,44 @@ function pollCursor(): void {
   send({ type: 'cursor', x, y });
 }
 
+/** Prende o apaga el contador de teclas según lo que elegiste en Ajustes. */
+function watchTyping(): void {
+  if (settings.workMode === 'off') {
+    stopWork?.();
+    stopWork = null;
+  } else {
+    stopWork ??= watchWork(
+      (name) => work.setApp(name, Date.now()),
+      (n) => {
+        const typing = work.keys(n, Date.now(), settings.workMode);
+        if (typing || soloUntil > Date.now()) {
+          tickWork();
+          send({ type: 'keys', n: Math.min(n, 5) });
+        }
+      },
+    );
+  }
+  tickWork();
+}
+
+function tickWork(): void {
+  const now = Date.now();
+  const typing = work.tick(now, settings.workMode, tracker.isAway);
+  if (tracker.isAway) soloUntil = 0;
+  const solo = soloUntil > now;
+  const state = `${typing || solo} ${solo}`;
+  if (state === workSent) return;
+  workSent = state;
+  send({ type: 'work', on: typing || solo, solo });
+}
+
+function toggleSolo(): void {
+  soloUntil = soloUntil > Date.now() ? 0 : Date.now() + 10 * 60_000;
+  tickWork();
+}
+
 function tickActivity(): void {
+  tickWork();
   const now = Date.now();
   let idleSec = 0;
   try {
@@ -1929,6 +1976,8 @@ function start(): void {
     updateFullscreen();
   });
   app.on('before-quit', stopWatching);
+  watchTyping();
+  app.on('before-quit', () => stopWork?.());
   app.on('before-quit', () => {
     stats.save();
     mood.save();

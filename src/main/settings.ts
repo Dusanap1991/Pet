@@ -1,3 +1,4 @@
+import { WORK_MODES, type WorkMode } from './work';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Ambient, Coat, CuyCoat, DogStyle, PetSize, Species } from '../shared/types';
@@ -47,6 +48,8 @@ export interface Settings {
   /** Leer los avisos en voz alta. */
   speak: boolean;
   postureReminders: boolean;
+  /** Cuándo se pone a escribir contigo. */
+  workMode: WorkMode;
   /** Primer día juntos ("AAAA-MM-DD"), para el aniversario. */
   firstDay: string;
   /** Puntos de entrenamiento (órdenes cumplidas). */
@@ -93,6 +96,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showTimer: true,
   speak: false,
   postureReminders: false,
+  workMode: 'apps',
   firstDay: '',
   trainingPoints: 0,
   species: 'dog',
@@ -166,6 +170,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   if (typeof r.dailyQuote === 'boolean') out.dailyQuote = r.dailyQuote;
   if (typeof r.showTimer === 'boolean') out.showTimer = r.showTimer;
   if (typeof r.speak === 'boolean') out.speak = r.speak;
+  if (WORK_MODES.some(([id]) => id === r.workMode)) out.workMode = r.workMode as WorkMode;
   if (typeof r.postureReminders === 'boolean') out.postureReminders = r.postureReminders;
   if (typeof r.firstDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.firstDay)) out.firstDay = r.firstDay;
   if (typeof r.trainingPoints === 'number' && r.trainingPoints >= 0) out.trainingPoints = Math.min(1000, Math.round(r.trainingPoints));

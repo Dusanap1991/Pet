@@ -277,6 +277,14 @@ function handle(e: PetEvent): void {
       if (e.on) startHunt();
       else hunt?.stop();
       break;
+    case 'work':
+      working = e.on;
+      solo = e.on && e.solo;
+      break;
+    case 'keys':
+      keysAt = performance.now();
+      mainView.desk.press(e.n);
+      break;
     case 'treatRain':
       startTreatRain(e.seconds);
       break;
@@ -653,6 +661,25 @@ function updateInteractivity(dt: number): void {
   }
 }
 
+// --------------------------------------------------------- trabaja contigo
+
+let working = false;
+/** Se lo pediste desde el menú: hace como que escribe aunque tú no lo hagas. */
+let solo = false;
+let keysAt = -1e9;
+let burst = 0;
+let nextKey = 0;
+
+function updateWork(now: number): void {
+  dog.setWorking(working && !hunting());
+  if (!solo || !dog.atDesk || now - keysAt < 1500 || now < nextKey) return;
+  // Ráfagas de teclas, con pausas para "pensar".
+  if (burst <= 0) burst = 6 + Math.floor(Math.random() * 18);
+  mainView.desk.press(1);
+  burst--;
+  nextKey = now + (burst > 0 ? 95 + Math.random() * 130 : 900 + Math.random() * 1800);
+}
+
 // --------------------------------------------------------------- ciclo
 
 let last = performance.now();
@@ -665,7 +692,8 @@ function frame(now: number): void {
   const busy = treats.active || !!hunt || laserUntil > now || pressing || holdingBall || (ball?.moving ?? false) ||
     (fx.active && !dog.sleeping);
   const sleeping = dog.sleeping;
-  const calm = dog.calm;
+  // Trabajando pero sin teclear: tampoco.
+  const calm = dog.calm || (dog.atDesk && !mainView.desk.typing);
   // En movimiento, 60 como máximo: en pantallas de 120 Hz el doble no se nota y gasta el doble.
   const minStep = busy ? 1 / 60 : sleeping ? 1 / 15 : calm ? 1 / 30 : 1 / 60;
   if (elapsed < minStep - 0.004) return;
@@ -679,6 +707,7 @@ function frame(now: number): void {
     hunt.update(dt, world.width, world.floorY, { x: world.cursorX, y: world.cursorY });
     if (!hunt.busy && !treats.hunted) hunt = null;
   }
+  updateWork(now);
   dog.update(dt, world);
   ball?.update(dt, world.floorY, world.width);
   fx.update(dt);

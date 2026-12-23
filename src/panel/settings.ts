@@ -28,6 +28,8 @@ interface PanelSettings {
   showTimer: boolean;
   speak: boolean;
   postureReminders: boolean;
+  workMode: string;
+  workModes: [string, string][];
   species: string;
   speciesList: [string, string][];
   cuyCoat: string;
@@ -47,6 +49,7 @@ const checks = [
 const coat = $<HTMLSelectElement>('coat');
 const style = $<HTMLSelectElement>('style');
 const waterGoal = $<HTMLSelectElement>('waterGoal');
+const workMode = $<HTMLSelectElement>('workMode');
 const endTime = $<HTMLInputElement>('endOfDayTime');
 const city = $<HTMLInputElement>('weatherCity');
 const weatherStatus = $<HTMLParagraphElement>('weather-status');
@@ -84,6 +87,8 @@ async function load(): Promise<void> {
   if (coat.options.length === 0) for (const [id, label] of s.coats) coat.add(new Option(label, id));
   coat.value = s.coat;
   style.value = s.style;
+  if (workMode.options.length === 0) for (const [id, label] of s.workModes) workMode.add(new Option(label, id));
+  workMode.value = s.workMode;
   if (waterGoal.options.length === 0) for (const n of s.waterGoals) waterGoal.add(new Option(String(n), String(n)));
   waterGoal.value = String(s.waterGoal);
   if (document.activeElement !== endTime) endTime.value = s.endOfDayTime;
@@ -102,6 +107,7 @@ async function load(): Promise<void> {
 name.addEventListener('change', () => void set({ name: name.value }));
 coat.addEventListener('change', () => void set({ coat: coat.value }));
 style.addEventListener('change', () => void set({ style: style.value }));
+workMode.addEventListener('change', () => void set({ workMode: workMode.value }));
 waterGoal.addEventListener('change', () => void set({ waterGoal: Number(waterGoal.value) }));
 endTime.addEventListener('change', () => void set({ endOfDayTime: endTime.value }));
 

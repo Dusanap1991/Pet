@@ -27,6 +27,12 @@ test('guarda y vuelve a leer; un archivo inexistente da los valores por defecto'
   assert.deepEqual(loadSettings(file), saved);
 });
 
+test('cuándo trabaja contigo: solo valores conocidos', () => {
+  assert.equal(sanitizeSettings({}).workMode, 'apps');
+  assert.equal(sanitizeSettings({ workMode: 'off' }).workMode, 'off');
+  assert.equal(sanitizeSettings({ workMode: 'xyz' }).workMode, 'apps');
+});
+
 test('la segunda mascota ya no existe: lo guardado de antes se descarta', () => {
   const s = sanitizeSettings({ friend: true, friendName: 'Canela', friendSpecies: 'cuy' });
   assert.ok(!Object.keys(s).some((k) => k.startsWith('friend')));
