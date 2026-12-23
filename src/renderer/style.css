@@ -471,6 +471,16 @@ body.demo.dark {
   pointer-events: none;
 }
 
+.hunt-hud.photo {
+  background: rgb(252 250 245 / 92%);
+  color: #2b1b10;
+  box-shadow: 0 2px 10px rgb(20 30 40 / 25%);
+}
+
+.hunt-hud.photo .hunt-ammo {
+  color: #d98200;
+}
+
 .hunt-marks span {
   font-size: 17px;
   opacity: 0.35;
@@ -570,6 +580,43 @@ body.demo.dark {
   will-change: transform;
 }
 
+.hunt-target.bye {
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+/* En foto: una tira con los 12 cuadros del aleteo. */
+.hunt-target .strip {
+  display: block;
+  width: 100%;
+  background-size: 1200% 100%;
+  animation: strip calc(var(--flap, 0.26s) * 1.45) steps(12, jump-none) infinite;
+}
+
+.hunt-target.hit .strip {
+  animation-play-state: paused;
+}
+
+@keyframes strip {
+  from {
+    background-position: 0% 0;
+  }
+  to {
+    background-position: 100% 0;
+  }
+}
+
+.hunt-marks span + span {
+  margin-left: 2px;
+}
+
+.hunt-marks img {
+  display: inline-block;
+  width: auto;
+  height: 19px;
+  vertical-align: middle;
+}
+
 .hunt-target svg {
   display: block;
   width: 100%;
@@ -646,6 +693,21 @@ body.demo.dark {
 
 .hunt-bit.leaf {
   background: linear-gradient(90deg, #b9e07a, #4c8a28);
+}
+
+.hunt-bit.photo {
+  width: 30px;
+  height: 14px;
+  margin: -7px -15px;
+  border-radius: 0;
+}
+
+.hunt-bit.photo.feather {
+  background: url('../assets/props/pluma.webp') center / contain no-repeat;
+}
+
+.hunt-bit.photo.leaf {
+  background: url('../assets/props/hoja.webp') center / contain no-repeat;
 }
 
 @keyframes hunt-bit {

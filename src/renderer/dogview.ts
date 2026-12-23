@@ -201,7 +201,7 @@ export class DogView {
     this.photo = style === 'photo';
     // De frente se ve la cara al medio; el cuy dibujado se asoma con el hocico por delante.
     dog.peekIn = this.kind !== 'cuy' ? 0 : this.photo ? 16 : -14;
-    this.wardrobe.real = this.desk.real = style !== '2d';
+    this.wardrobe.real = this.desk.real = this.fx.real = style !== '2d';
     dog.photo = this.photo;
     dog.wear = this.photo || style === '3d' ? null : (ctx, front) => (front ? this.wardrobe.front(ctx, DOG_FRONT) : this.wardrobe.side(ctx, DOG_SIDE));
     if (this.photo) {

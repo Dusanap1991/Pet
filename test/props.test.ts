@@ -14,6 +14,8 @@ test('cada accesorio tiene su imagen y sus medidas', () => {
     ...['dog', 'cuy'].flatMap((s) => [`audifonos-${s}`, `juguete-${s}`, `comida-${s}`]),
     ...['dog', 'cuy'].flatMap((s) => [`manta-${s}`, `celular-${s}`]),
     'agua', 'bebedero', 'cama-sofa', 'cama-sofa-borde',
+    'pato', 'pato-vuela', 'pluma', 'hoja', 'corazon', 'gota', 'miga', 'pimenton-amarillo', 'pimenton-verde',
+    ...['rojo', 'amarillo', 'verde'].map((c) => `pimenton-${c}-vuela`),
     'teclado-luz', 'mono', 'flor', 'lentes', 'plato', 'plato-frente', 'pelota',
     'galleta', 'hueso', 'salchicha', 'zanahoria', 'lechuga', 'pimenton',
   ];

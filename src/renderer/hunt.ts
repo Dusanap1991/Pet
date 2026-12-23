@@ -1,5 +1,6 @@
 import { TOTAL, WAVES, points, shotsFor, speedFor, stayFor, verdict } from '../shared/hunt';
 import type { Species } from '../shared/types';
+import { propHtml, propImage, propUrl, shot } from './props';
 import { jingle, pop as popSound, quack } from './sound';
 
 /** Pato silvestre, de lado. Las alas son grupos aparte: aletean con CSS. */
@@ -49,8 +50,20 @@ function pepper(k: number, wings = true): string {
 </svg>`;
 }
 
+/** En foto: tiras con un aleteo completo, y lo que se ve de cada una. `wide`: ancho en pantalla (unidades del dibujo). */
+const FRAMES = 12;
+const REAL_PEPPERS = ['rojo', 'amarillo', 'verde'];
+const strip = (species: Species, k: number): { name: string; wide: number } =>
+  species === 'cuy' ? { name: `pimenton-${REAL_PEPPERS[k]}-vuela`, wide: 76 } : { name: 'pato-vuela', wide: 92 };
+const fallen = (species: Species, k: number): string => (species === 'dog' ? 'pato' : k === 0 ? 'pimenton' : `pimenton-${REAL_PEPPERS[k]}`);
+
 /** Lo que queda en el suelo para que la mascota lo vaya a buscar. */
-export function preyArt(species: Species, k: number): { svg: string; w: number; h: number } {
+export function preyArt(species: Species, k: number, real: boolean): { svg: string; w: number; h: number } {
+  if (real) {
+    const name = fallen(species, k);
+    const w = species === 'cuy' ? 36 : 76;
+    return { svg: propHtml(name), w, h: (w * shot(name).h) / shot(name).w };
+  }
   return species === 'cuy' ? { svg: pepper(k, false).replace('viewBox="0 0 120 100"', 'viewBox="22 10 88 82"'), w: 34, h: 32 } : { svg: DUCK_DOWN, w: 62, h: 35 };
 }
 
@@ -67,12 +80,16 @@ interface Target {
 
 export interface HuntHooks {
   species: Species;
+  /** En foto (mascota realista) o dibujados. */
+  real: boolean;
   scale: number;
   sound: boolean;
   /** La mascota comenta. */
   say(text: string, ms: number): void;
   /** Un blanco llegó al suelo en `x`. */
   landed(x: number, k: number): void;
+  /** La mascota todavía está recogiendo lo que cayó. */
+  fetching(): boolean;
   /** Se acabó (o la cortaste: `null`). */
   over(result: { hits: number; score: number; text: string } | null): void;
 }
@@ -99,17 +116,20 @@ export class Hunt {
 
   constructor(private readonly stage: HTMLElement, private readonly o: HuntHooks) {
     const cuy = o.species === 'cuy';
+    // Que estén listas antes de la primera ronda.
+    if (o.real) for (const k of cuy ? [0, 1, 2] : [0]) for (const n of [strip(o.species, k).name, fallen(o.species, k), cuy ? 'hoja' : 'pluma']) propImage(n);
     this.root.className = 'hunt';
     // El velo va detrás de las mascotas: no las tiñe.
     this.veil.className = 'hunt-veil';
     stage.prepend(this.veil);
     const hud = document.createElement('div');
-    hud.className = 'hunt-hud';
+    hud.className = o.real ? 'hunt-hud photo' : 'hunt-hud';
     const row = document.createElement('div');
     row.className = 'hunt-marks';
     for (let i = 0; i < TOTAL; i++) {
       const m = document.createElement('span');
-      m.textContent = cuy ? '🫑' : '🦆';
+      if (o.real) m.innerHTML = propHtml(fallen(o.species, i % 3));
+      else m.textContent = cuy ? '🫑' : '🦆';
       row.append(m);
       this.marks.push(m);
     }
@@ -145,6 +165,28 @@ export class Hunt {
     return 82 * this.o.scale;
   }
 
+  /** Un blanco volando. */
+  private flyer(k: number, zoom = 1): HTMLDivElement {
+    const el = document.createElement('div');
+    el.className = 'hunt-target';
+    if (this.o.real) {
+      const { name, wide } = strip(this.o.species, k);
+      const s = shot(name);
+      const art = document.createElement('i');
+      art.className = 'strip';
+      art.style.backgroundImage = `url("${propUrl(name)}")`;
+      art.style.aspectRatio = `${s.w / FRAMES} / ${s.h}`;
+      // Cada uno aletea a su propio compás.
+      art.style.animationDelay = `${-Math.random()}s`;
+      el.append(art);
+      el.style.width = `${wide * this.o.scale * zoom}px`;
+    } else {
+      el.innerHTML = this.o.species === 'cuy' ? pepper(k) : DUCK;
+      el.style.width = `${this.size() * zoom}px`;
+    }
+    return el;
+  }
+
   private startWave(width: number, floorY: number): void {
     this.wave++;
     const n = WAVES[this.wave];
@@ -156,10 +198,7 @@ export class Hunt {
       const dir = Math.random() < 0.5 ? -1 : 1;
       const angle = 0.6 + Math.random() * 0.5;
       const k = (this.wave + i) % PEPPERS.length;
-      const el = document.createElement('div');
-      el.className = 'hunt-target';
-      el.innerHTML = this.o.species === 'cuy' ? pepper(k) : DUCK;
-      el.style.width = `${this.size()}px`;
+      const el = this.flyer(k);
       el.style.setProperty('--flap', `${0.24 + Math.random() * 0.06}s`);
       this.root.insertBefore(el, this.banner);
       this.targets.push({
@@ -203,7 +242,7 @@ export class Hunt {
     t.state = 'hit';
     t.t = 0;
     t.el.classList.add('hit');
-    this.burst(t.x, t.y, this.o.species === 'cuy' ? 'hunt-bit leaf' : 'hunt-bit feather', 7);
+    this.burst(t.x, t.y, `hunt-bit ${this.o.species === 'cuy' ? 'leaf' : 'feather'}${this.o.real ? ' photo' : ''}`, 7);
     this.label(t.x, t.y - this.size() * 0.5, `+${won}${this.streak > 1 ? ` ×${this.streak}` : ''}`);
     if (this.o.sound && this.o.species === 'dog') quack();
   }
@@ -242,10 +281,7 @@ export class Hunt {
 
   /** El perro lo encontró: el pato se le escapa volando. */
   release(x: number, y: number): void {
-    const el = document.createElement('div');
-    el.className = 'hunt-target';
-    el.innerHTML = DUCK;
-    el.style.width = `${this.size() * 0.8}px`;
+    const el = this.flyer(0, 0.85);
     el.style.setProperty('--flap', '.18s');
     this.stage.append(el);
     const dir = Math.random() < 0.5 ? -1 : 1;
@@ -319,6 +355,8 @@ export class Hunt {
     }
     this.wait -= dt;
     if (this.wait > 0) return;
+    // El final espera (hasta 8 s) a que recoja los últimos: terminado el juego, no sale ninguno más.
+    if (this.wave === WAVES.length - 1 && this.wait > -8 && (this.o.fetching() || this.targets.length > 0)) return;
     if (this.wave < WAVES.length - 1) this.startWave(width, floorY);
     else this.finish();
   }
@@ -355,7 +393,12 @@ export class Hunt {
   private close(): void {
     this.closed = true;
     this.targets = this.targets.filter((t) => {
-      if (t.state === 'free') return true;
+      if (t.state === 'free') {
+        // El que iba escapando se pierde de vista junto con el juego.
+        t.el.classList.add('bye');
+        setTimeout(() => this.drop(t), 350);
+        return true;
+      }
       t.el.remove();
       return false;
     });

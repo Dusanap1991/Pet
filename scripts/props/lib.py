@@ -371,8 +371,8 @@ def group():
 
 # -------------------------------------------------------------------- render
 
-def shoot(name, box, ppu, elev=4.0, webp=92, part=None, part_name=None, fade=None):
-    """Foto ortográfica. `box` = (x0, x1, z0, z1) en unidades; el origen es el punto de apoyo del accesorio."""
+def shoot(name, box, ppu, elev=4.0, webp=92, part=None, part_name=None, fade=None, keep=True):
+    """Foto ortográfica (`keep`: la guarda). `box` = (x0, x1, z0, z1) en unidades; el origen es el punto de apoyo del accesorio."""
     import cv2
     s = bpy.context.scene
     x0, x1, z0, z1 = box
@@ -396,7 +396,8 @@ def shoot(name, box, ppu, elev=4.0, webp=92, part=None, part_name=None, fade=Non
         im[..., 3] *= np.clip((fade[1] - x) / (fade[1] - fade[0]), 0, 1)
     if part:
         save(part_name, np.dstack([im[..., :3], im[..., 3] * part_mask(part)]), (-x0 * ppu, z1 * ppu), ppu, webp)
-    save(name, im, (-x0 * ppu, z1 * ppu), ppu, webp)
+    if keep:
+        save(name, im, (-x0 * ppu, z1 * ppu), ppu, webp)
     s.collection.objects.unlink(o)
     return im
 

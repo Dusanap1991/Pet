@@ -147,6 +147,9 @@ export const waterBowl = (real: boolean): string => `<div class="stack water">${
 const BOTTLE = { size: 0.82, w: 58, h: 115, x: 5, y: 110, edge: 45 };
 export const SIP = { real: { tip: 41, reach: 64 }, drawn: { tip: 33, reach: 62 } };
 
+/** Cuánto ocupa el bebedero desde la orilla. */
+export const bottleRoom = (scale: number): number => (BOTTLE.edge - 10) * BOTTLE.size * scale + 8;
+
 /** Dónde queda la punta del bebedero. */
 export const bottleTip = (side: 1 | -1, width: number, scale: number): number => {
   const d = BOTTLE.edge * BOTTLE.size * scale;
@@ -360,6 +363,18 @@ export class Treats {
     return this.list.some((t) => t instanceof Treat && t.prey !== null);
   }
 
+  /** Se acabó la caza: lo que quedó en el suelo se desvanece. */
+  clearPrey(): void {
+    for (const t of this.list) {
+      if (!(t instanceof Treat) || t.prey === null || t.hidden) continue;
+      t.rain = false;
+      t.hidden = true;
+      t.el.classList.add('leave-fast');
+      t.shadow.style.opacity = '0';
+      setTimeout(() => this.remove(t), 300);
+    }
+  }
+
   isPrey(target: TreatTarget): boolean {
     return target instanceof Treat && target.prey !== null;
   }
@@ -384,6 +399,12 @@ export class Treats {
   pour(x: number, scale: number, placed: boolean, side: 1 | -1 | 0 = 0): void {
     if (this.poured) return;
     this.list.push(new Bowl(x, scale, this.parent, this.species, this.real, 'water', placed, side));
+  }
+
+  /** En qué orilla cuelga el bebedero, si está. */
+  get hung(): 1 | -1 | null {
+    for (const t of this.list) if (t instanceof Bowl && t.sip) return t.sip.side;
+    return null;
   }
 
   get poured(): boolean {

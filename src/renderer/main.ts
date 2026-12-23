@@ -9,7 +9,7 @@ import { DEMO_TASKBAR, setupDemo } from './demo';
 import { type Dog, type DogHooks, type World } from './dog/dog';
 import { bark, setAmbient, setVoice } from './sound';
 import { STR } from './strings';
-import { FOOD_NAME, Treats, type TreatKind, bottleTip } from './treats';
+import { FOOD_NAME, Treats, bottleRoom, bottleTip, type TreatKind } from './treats';
 
 declare global {
   interface Window {
@@ -161,7 +161,8 @@ function hooks(v: DogView): DogHooks {
         bubble.say(mainView.species === 'cuy' ? '¡Qué fresquita! 💧' : '¡Slurp! Qué rica 💧', 2500);
       } else if (prey) {
         const s = v.dog.scale;
-        if (treats.species === 'dog') hunt?.release(t.x, world.floorY - 60 * s);
+        // Terminado el juego ya no sale ninguno volando.
+        if (treats.species === 'dog' && hunting()) hunt?.release(t.x, world.floorY - 60 * s);
         const h = v.dog.headOffset();
         v.fx.heart(h.x, h.y - 22 * s, s);
       }
@@ -317,19 +318,18 @@ function handle(e: PetEvent): void {
     case 'water': {
       remind(STR.water[Math.floor(Math.random() * STR.water.length)], 8000);
       waterAskedAt = performance.now();
-      const head = dog.headOffset();
-      for (let i = 0; i < 4; i++) fx.drop(head.x, head.y - 30 * scale, scale, i * 0.18);
-      // Te da el ejemplo: va a su plato y toma agua.
+      // Te da el ejemplo: aparece su plato (o su bebedero) y toma agua. Las gotas solas, únicamente si no tiene.
       if (corner.owns('water')) goDrink();
+      else sprinkle(4);
       break;
     }
     case 'glass': {
       waterAskedAt = 0;
-      const head = dog.headOffset();
-      for (let i = 0; i < (e.goal ? 7 : 3); i++) fx.drop(head.x, head.y - 30 * scale, scale, i * 0.12);
       // Te acompaña con un trago; si recién tomó (o cumpliste la meta), lo celebra.
-      if (e.goal || treats.poured || !corner.owns('water') || performance.now() - drankAt < 4 * 60_000) dog.cheer();
-      else goDrink();
+      if (e.goal || treats.poured || !corner.owns('water') || performance.now() - drankAt < 4 * 60_000) {
+        sprinkle(e.goal ? 7 : 3);
+        dog.cheer();
+      } else goDrink();
       break;
     }
     case 'drink':
@@ -433,6 +433,12 @@ function nearSpot(): number {
   return free(ahead) || !free(behind) ? Math.max(margin, Math.min(world.width - margin, ahead)) : behind;
 }
 
+/** Unas gotas de celebración sobre su cabeza. */
+function sprinkle(n: number): void {
+  const head = dog.headOffset();
+  for (let i = 0; i < n; i++) fx.drop(head.x, head.y - 30 * scale, scale, i * 0.14);
+}
+
 /** Va a tomar agua: a su rincón si está siempre a la vista; si no, a un plato que aparece cerca. */
 function goDrink(): void {
   if (mainView.species === 'cuy') {
@@ -528,11 +534,14 @@ function startHunt(): void {
   bridge?.setHunting(true);
   hunt = new Hunt(stage, {
     species,
+    real: mainView.real,
     scale,
     sound: soundOn && !dnd,
     say: (text, ms) => bubble.say(text, ms),
-    landed: (x, k) => treats.spawnPrey(x, world.floorY, scale, k, preyArt(species, k)),
+    landed: (x, k) => treats.spawnPrey(x, world.floorY, scale, k, preyArt(species, k, mainView.real)),
+    fetching: () => treats.hunted,
     over: (r) => {
+      treats.clearPrey();
       bridge?.setHunting(false);
       // De inmediato: que el escritorio no quede atrapando clics.
       interactive = false;
@@ -858,6 +867,9 @@ function frame(now: number): void {
   updateWork(now, dt);
   if (moving) corner.drag(world.cursorX, world.width, scale, mainView.species);
   corner.update(dt, world.width, world.floorY, scale, mainView.species, dog.bedIn, { bowl: treats.served, water: treats.poured }, dog.using, !!moving);
+  // El globo no tapa el bebedero.
+  const hung = treats.hung ?? (mainView.species === 'cuy' && corner.waterX !== null ? corner.bottleSide : null);
+  bubble.keep = hung ? { side: hung, px: bottleRoom(scale) } : null;
   goVisit();
   mainView.bedLift = corner.lift;
   dog.surprises = surprises && !dnd && !working && !hunting() && !routine && !rain;

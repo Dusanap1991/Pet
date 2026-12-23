@@ -104,7 +104,7 @@ Para Windows y macOS.
   bate tu récord.
 - **Caza de patos** (o **de pimentones**, si tienes un cuy): 10 blancos en 6 rondas, con
   tiros contados. El perro corre a buscar los patos que caen y se le escapan volando; el
-  cuy se come los pimentones. Está en Jugar; se sale con Esc o clic derecho, y guarda tu récord.
+  cuy se come los pimentones. Con la mascota realista, el pato y los pimentones también lo son. Está en Jugar; se sale con Esc o clic derecho, y guarda tu récord.
 - **Trabaja contigo**: cuando escribes en Word, Excel u otro programa de oficina, se va
   a un rincón, saca su teclado y aprieta una tecla cada vez que tú aprietas una. Al
   dejar de escribir lo guarda y sigue con lo suyo. En Ajustes eliges si lo hace solo

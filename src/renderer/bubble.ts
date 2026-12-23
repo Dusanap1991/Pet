@@ -8,6 +8,8 @@ export class Bubble {
   saidAt = 0;
   private w = 0;
   private h = 0;
+  /** Orilla que no hay que tapar (−1 izquierda, 1 derecha) y cuánto ocupa lo que hay ahí (px). */
+  keep: { side: 1 | -1; px: number } | null = null;
 
   constructor(parent: HTMLElement) {
     this.el = document.createElement('div');
@@ -38,7 +40,9 @@ export class Bubble {
       this.el.classList.remove('show');
       return;
     }
-    const left = Math.max(8, Math.min(viewportW - this.w - 8, headX - this.w / 2));
+    const { keep } = this;
+    const lo = keep?.side === -1 ? keep.px : 8, hi = viewportW - (keep?.side === 1 ? keep.px : 8);
+    const left = Math.max(lo, Math.min(hi - this.w, headX - this.w / 2));
     const top = Math.max(8, headTop - this.h - 14);
     this.el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
     const tail = Math.max(18, Math.min(this.w - 18, headX - left));
