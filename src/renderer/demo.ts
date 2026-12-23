@@ -1,4 +1,4 @@
-import type { BedKind, HeadKind, KeyboardKind, PetEvent } from '../shared/types';
+import type { BedKind, CornerThing, HeadKind, KeyboardKind, PetEvent } from '../shared/types';
 
 /** Alto de la barra de tareas falsa de la vista previa. */
 export const DEMO_TASKBAR = 48;
@@ -58,7 +58,7 @@ export function setupDemo(emit: (e: PetEvent) => void): void {
   add('Feliz', () => emit({ type: 'mood', joy: 90, food: 90 }));
   add('Tareas', () => emit({ type: 'notice', text: '¡Buen día! Para hoy tienes 2:\n• Enviar informe\n• Llamar a Ana' }));
   const look = { size: 'm' as const, sound: false, name: '', style: '2d' as '2d' | '3d' | 'photo', speak: false, species: 'dog' as 'dog' | 'cuy', cuyCoat: 'tricolor' as const,
-    head: 'none' as HeadKind, keyboard: 'pastel' as KeyboardKind, gear: true, surprises: false, corner: { bed: 'classic' as BedKind, x: 1 } as { bed: BedKind; x: number } | null };
+    head: 'none' as HeadKind, keyboard: 'pastel' as KeyboardKind, gear: true, surprises: false, corner: { bed: 'classic' as BedKind, x: 1, always: false, has: ['bed', 'bowl', 'water', 'toy'] as CornerThing[] } };
   const styles = ['2d', 'photo', '3d'] as const;
   add('Estilo: dibujo / realista / 3D', () => {
     look.style = styles[(styles.indexOf(look.style) + 1) % styles.length];
@@ -79,9 +79,14 @@ export function setupDemo(emit: (e: PetEvent) => void): void {
     refresh();
   });
   add('Cama', () => {
-    look.corner = { bed: next(['classic', 'blue', 'cloud', 'royal'] as const, look.corner?.bed ?? 'royal'), x: 1 };
+    look.corner.bed = next(['classic', 'blue', 'cloud', 'royal'] as const, look.corner.bed);
     refresh();
   });
+  add('Sus cosas: cuando las necesita / siempre', () => {
+    look.corner.always = !look.corner.always;
+    refresh();
+  });
+  add('Juguete', () => emit({ type: 'toy' }));
   add('Mover su rincón', () => emit({ type: 'move-corner' }));
   let call = false;
   add('Reunión', () => emit({ type: 'meeting', on: (call = !call) }));

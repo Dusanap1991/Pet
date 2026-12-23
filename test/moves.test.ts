@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { findMove, movesFor, nextRest } from '../src/main/moves';
 import { COMMANDS } from '../src/main/training';
 
-const expert = { species: 'dog', trainingPoints: 100, corner: true } as const;
+const expert = { species: 'dog', trainingPoints: 100, showBed: true, showToy: true } as const;
 const all = (o: Parameters<typeof movesFor>[0]) => movesFor(o).flatMap((g) => g.moves);
 
 test('la galería muestra todas las órdenes, sin repetir, con su video en las dos mascotas', () => {
@@ -20,7 +20,7 @@ test('la galería muestra todas las órdenes, sin repetir, con su video en las d
 });
 
 test('lo que no ha aprendido va con candado y no se puede pedir', () => {
-  const pup = { species: 'dog', trainingPoints: 0, corner: true } as const;
+  const pup = { species: 'dog', trainingPoints: 0, showBed: true, showToy: true } as const;
   const sleep = all(pup).find((m) => m.id === 'cmd:sleep');
   assert.equal(sleep?.label, 'Hazte el dormido');
   assert.match(sleep?.locked ?? '', /nivel Experto/);
@@ -33,9 +33,11 @@ test('no acepta ids raros', () => {
   for (const id of [undefined, null, 3, '', 'cmd:', 'cmd:volar', '__proto__', {}]) assert.equal(findMove(id, expert), null);
 });
 
-test('sin su rincón no hay sofá', () => {
+test('lo que le quitaste no se puede pedir', () => {
   assert.ok(findMove('rest:sofa', expert));
-  assert.equal(findMove('rest:sofa', { ...expert, corner: false }), null);
+  assert.equal(findMove('rest:sofa', { ...expert, showBed: false }), null);
+  assert.ok(findMove('toy', expert));
+  assert.equal(findMove('toy', { ...expert, showToy: false }), null);
 });
 
 test('las pausas van cambiando', () => {

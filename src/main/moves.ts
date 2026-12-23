@@ -5,10 +5,10 @@ import { commandMenu } from './training';
 export type MoveId =
   | `cmd:${DogCommand}`
   | `rest:${RestKind}`
-  | 'peek' | 'kiss' | 'come' | 'work' | 'drink' | 'meal' | 'hide' | 'ball' | 'laser' | 'hunt' | 'rain';
+  | 'toy' | 'peek' | 'kiss' | 'come' | 'work' | 'drink' | 'meal' | 'hide' | 'ball' | 'laser' | 'hunt' | 'rain';
 
 /** Con qué objeto se ve en la tarjeta. */
-export type MoveProp = 'water' | 'meal' | 'blanket' | 'sofa' | 'phone' | 'keyboard' | 'ball';
+export type MoveProp = 'water' | 'meal' | 'blanket' | 'sofa' | 'phone' | 'keyboard' | 'ball' | 'toy';
 
 export interface Move {
   id: MoveId;
@@ -31,8 +31,9 @@ export interface MoveGroup {
 export interface MovesOptions {
   species: Species;
   trainingPoints: number;
-  /** Se muestra su rincón (ahí está el sofá). */
-  corner: boolean;
+  /** Lo que tiene: sin cama no hay sofá, y sin juguete no juega con él. */
+  showBed: boolean;
+  showToy: boolean;
 }
 
 const COMMAND_CLIP: Record<DogCommand, string> = {
@@ -46,7 +47,7 @@ function split(label: string): [string, string] {
   return [label.slice(0, at), label.slice(at + 1)];
 }
 
-export function movesFor({ species, trainingPoints, corner }: MovesOptions): MoveGroup[] {
+export function movesFor({ species, trainingPoints, showBed, showToy }: MovesOptions): MoveGroup[] {
   const cuy = species === 'cuy';
   return [
     {
@@ -63,7 +64,7 @@ export function movesFor({ species, trainingPoints, corner }: MovesOptions): Mov
       title: 'Descansar (5 min)',
       moves: [
         { id: 'rest:blanket', icon: '🛏️', label: 'Con su manta', clip: 'dormir', prop: 'blanket' },
-        { id: 'rest:sofa', icon: '🛋️', label: 'En su sofá', clip: 'echado', prop: 'sofa', ...(corner ? {} : { locked: 'Muestra su rincón' }) },
+        { id: 'rest:sofa', icon: '🛋️', label: 'En su sofá', clip: 'echado', prop: 'sofa', ...(showBed ? {} : { locked: 'Le quitaste la cama' }) },
         { id: 'rest:phone', icon: '📱', label: 'Con el celular', clip: 'frente', prop: 'phone' },
       ],
     },
@@ -85,6 +86,7 @@ export function movesFor({ species, trainingPoints, corner }: MovesOptions): Mov
       title: 'Jugar y comer',
       moves: [
         { id: 'ball', icon: '🎾', label: 'Pelota', clip: 'atrapar', prop: 'ball' },
+        { id: 'toy', icon: cuy ? '🧶' : '🦴', label: 'Su juguete', clip: 'feliz', prop: 'toy', ...(showToy ? {} : { locked: 'Se lo quitaste' }) },
         { id: 'laser', icon: '🔴', label: 'Puntero láser', clip: 'arrancar' },
         { id: 'hunt', icon: cuy ? '🫑' : '🦆', label: cuy ? 'Caza de pimentones' : 'Caza de patos', clip: 'mirar' },
         { id: 'rain', icon: '🌧️', label: 'Lluvia de premios', clip: 'feliz' },
@@ -103,8 +105,8 @@ export function findMove(id: unknown, options: MovesOptions): Move | null {
 
 const ORDER: RestKind[] = ['blanket', 'sofa', 'phone'];
 
-/** Cómo descansa la próxima vez: va cambiando. Sin rincón no hay sofá. */
-export function nextRest(last: RestKind | null, corner: boolean): RestKind {
+/** Cómo descansa la próxima vez: va cambiando. Sin cama no hay sofá. */
+export function nextRest(last: RestKind | null, showBed: boolean): RestKind {
   const next = ORDER[(ORDER.indexOf(last as RestKind) + 1) % ORDER.length];
-  return next === 'sofa' && !corner ? 'phone' : next;
+  return next === 'sofa' && !showBed ? 'phone' : next;
 }

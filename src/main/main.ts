@@ -50,7 +50,7 @@ import { isSouthern, outfitFor } from '../shared/season';
 import { TaskNudger, TaskStore } from './tasks';
 import { canAutoRestart, checkForUpdate } from './updater';
 import { WaterReminder } from './water';
-import { BREAK_CHOICES, COATS, CUY_COATS, SPECIES, STYLES, WATER_CHOICES, WATER_GOALS, loadSettings, sanitizeSettings, saveSettings, type Settings } from './settings';
+import { BREAK_CHOICES, COATS, CUY_COATS, SPECIES, STYLES, WATER_CHOICES, WATER_GOALS, loadSettings, sanitizeSettings, saveSettings, type Settings, THINGS, thingsShown } from './settings';
 import { dayKey } from './store';
 
 declare const __PET_BUILD__: number;
@@ -724,7 +724,9 @@ function registerPanelHandlers(): void {
     workMode: settings.workMode,
     gear: settings.gear,
     surprises: settings.surprises,
-    corner: settings.corner,
+    thingsAlways: settings.thingsAlways,
+    ...Object.fromEntries(THINGS.map((t) => [t.key, settings[t.key]])),
+    canMove: canMoveThings(),
     level: growth.level,
     things: { head: HEADS, keyboard: KEYBOARDS, bed: BEDS },
     head: settings.head,
@@ -741,7 +743,7 @@ function registerPanelHandlers(): void {
     const allowed = [
       'name', 'sound', 'calendarUrl', 'meetingLeadMin', 'dropFolder', 'deviceAlerts', 'taskNudges', 'quietInMeetings',
       'shortcuts', 'endOfDay', 'endOfDayTime', 'weeklySummary', 'lateNight', 'eyeBreaks', 'weatherCity', 'costumes', 'coat', 'style', 'waterGoal', 'dailyQuote', 'showTimer', 'speak', 'postureReminders', 'workMode',
-      'species', 'cuyCoat', 'gear', 'surprises', 'corner', 'head', 'keyboard', 'bed',
+      'species', 'cuyCoat', 'gear', 'surprises', 'thingsAlways', 'showBed', 'showBowl', 'showWater', 'showToy', 'head', 'keyboard', 'bed',
     ];
     const picked = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
     // Lo que todavía no se desbloquea no se puede poner.
@@ -767,7 +769,7 @@ function registerPanelHandlers(): void {
     return true;
   });
   handle('corner:move', ['settings'], () => {
-    if (!settings.corner) return false;
+    if (!canMoveThings()) return false;
     showPet();
     send({ type: 'move-corner' });
     return true;
@@ -1050,7 +1052,7 @@ function trayImage(): Electron.NativeImage {
 function updateSettings(patch: Partial<Settings>): void {
   settings = { ...settings, ...patch };
   saveSettings(settingsFile, settings);
-  if (['size', 'sound', 'name', 'coat', 'costumes', 'weatherPlace', 'style', 'speak', 'species', 'cuyCoat', 'head', 'keyboard', 'gear', 'surprises', 'bed', 'corner', 'cornerX'].some((k) => k in patch)) sendSettings();
+  if (['size', 'sound', 'name', 'coat', 'costumes', 'weatherPlace', 'style', 'speak', 'species', 'cuyCoat', 'head', 'keyboard', 'gear', 'surprises', 'bed', 'cornerX', 'thingsAlways', 'showBed', 'showBowl', 'showWater', 'showToy'].some((k) => k in patch)) sendSettings();
   for (const w of Object.values(panels)) if (w && !w.isDestroyed()) w.webContents.send('settings:changed');
   refreshTray();
 }
@@ -1061,7 +1063,7 @@ function sendSettings(): void {
   send({
     type: 'settings', size: settings.size, sound: settings.sound, name: settings.name, coat: settings.coat, outfit, style: settings.style, speak: settings.speak,
     species: settings.species, cuyCoat: settings.cuyCoat,
-    head: settings.head, keyboard: settings.keyboard, gear: settings.gear, surprises: settings.surprises, corner: settings.corner ? { bed: settings.bed, x: settings.cornerX } : null,
+    head: settings.head, keyboard: settings.keyboard, gear: settings.gear, surprises: settings.surprises, corner: { bed: settings.bed, x: settings.cornerX, always: settings.thingsAlways, has: thingsShown(settings) },
   });
 }
 
@@ -1185,6 +1187,11 @@ function bump(counter: Counter, n = 1): void {
   refreshTray();
 }
 
+/** ¿Hay algo con un lugar fijo? Todo si está siempre a la vista; si no, la cama. */
+function canMoveThings(): boolean {
+  return settings.thingsAlways ? thingsShown(settings).length > 0 : settings.showBed;
+}
+
 /** Lo que tiene: cama, teclado y adorno. Lo que falta desbloquear se ve con candado. */
 function thingsMenu(): MenuItemConstructorOptions {
   const { level, into, need } = growth.view();
@@ -1207,8 +1214,16 @@ function thingsMenu(): MenuItemConstructorOptions {
       pick('Teclado', KEYBOARDS, settings.keyboard, (keyboard) => ({ keyboard })),
       pick('Cama', BEDS, settings.bed, (bed) => ({ bed })),
       { type: 'separator' },
-      { label: 'Mostrar su rincón', type: 'checkbox', checked: settings.corner, click: (item) => updateSettings({ corner: item.checked }) },
-      { label: 'Mover su rincón…', enabled: settings.corner && !!win?.isVisible(), click: () => send({ type: 'move-corner' }) },
+      {
+        label: 'Qué aparece en la pantalla',
+        submenu: [
+          { label: 'Cada cosa cuando la necesita', type: 'radio', checked: !settings.thingsAlways, click: () => updateSettings({ thingsAlways: false }) },
+          { label: 'Siempre a la vista', type: 'radio', checked: settings.thingsAlways, click: () => updateSettings({ thingsAlways: true }) },
+          { type: 'separator' },
+          ...THINGS.map(({ key, label }) => ({ label, type: 'checkbox' as const, checked: settings[key], click: (item: Electron.MenuItem) => updateSettings({ [key]: item.checked }) })),
+        ],
+      },
+      { label: settings.thingsAlways ? 'Mover su rincón…' : 'Mover su cama…', enabled: canMoveThings() && !!win?.isVisible(), click: () => send({ type: 'move-corner' }) },
       { type: 'separator' },
       { label: 'Lentes, audífonos y gorro de dormir', type: 'checkbox', checked: settings.gear, click: (item) => updateSettings({ gear: item.checked }) },
     ],
@@ -1590,7 +1605,7 @@ function toggleSolo(): void {
 }
 
 /** Descansa contigo un rato: con su manta, en su sofá o mirando el celular (va cambiando). */
-function startRest(minutes: number, kind = nextRest(lastRest, settings.corner), soft = false): void {
+function startRest(minutes: number, kind = nextRest(lastRest, settings.showBed), soft = false): void {
   lastRest = kind;
   resting = { kind, until: Date.now() + minutes * 60_000, soft };
   soloUntil = 0;
@@ -1625,6 +1640,7 @@ function doMove(id: unknown): boolean {
     return true;
   }
   switch (move.id) {
+    case 'toy': send({ type: 'toy' }); break;
     case 'peek':
     case 'kiss': send({ type: 'visit', how: move.id }); break;
     case 'work': if (soloUntil <= Date.now()) toggleSolo(); break;

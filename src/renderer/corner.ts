@@ -1,5 +1,5 @@
-/** Su rincón: la cama donde duerme (o su mini sofá), sus platos y un juguete. Va detrás de la mascota y no atrapa clics. */
-import type { BedKind, Species } from '../shared/types';
+/** Sus cosas: la cama donde duerme (o su mini sofá), sus platos y un juguete. Aparecen cuando las necesita, o están siempre en su rincón. Van detrás de la mascota y no atrapan clics. */
+import type { BedKind, CornerThing, Species } from '../shared/types';
 import { propHtml, shot } from './props';
 import { SOFA_SEAT, sofaSvg } from './cozy';
 import { WATER_W, emptyBowl, waterBowl } from './treats';
@@ -73,15 +73,19 @@ const TOY: Record<Species, string> = {
 const SIZE = { dog: { bed: 216, toy: 34 }, cuy: { bed: 184, toy: 24 } } as const;
 const BOWL_W = 74;
 const GAP = 7;
+/** Desde la orilla hacia adentro. */
+const ORDER: CornerThing[] = ['bed', 'bowl', 'water', 'toy'];
 
-export interface CornerSpots {
-  bed: { x: number; half: number };
-  bowl: number;
-  water: number;
-  toy: number;
-  left: number;
-  right: number;
+/** Lo que la mascota necesita saber de sus cosas. */
+export interface Nook {
+  /** Dónde va su cama (`shown`: ya está ahí), o null si no tiene. */
+  bed: { x: number; half: number; shown: boolean } | null;
+  /** Lo que ocupan ahora en el suelo, para no ponerse encima. */
+  taken: { left: number; right: number } | null;
 }
+
+/** Cuánto se queda una cosa después de usarla (s). */
+const LINGER: Record<CornerThing, number> = { bed: 2.5, bowl: 12, water: 0, toy: 4 };
 
 /** Cuánto sube la mascota al acostarse en la cama (unidades del dibujo). */
 const BED_LIFT = 13;
@@ -104,12 +108,23 @@ export class Corner {
   /** En foto (mascota realista) o dibujado. */
   private real = false;
   private kind: BedKind | 'sofa' = 'classic';
-  private shown = false;
   private hop = 0;
   private hopDir = 1;
+  /** Siempre a la vista, o cada una aparece cuando la necesita. */
+  private always = false;
+  private has: CornerThing[] = [];
+  /** Cuánto se ve cada cosa (0 a 1) y cuánto le queda antes de irse (s). */
+  private readonly vis: Record<CornerThing, number> = { bed: 0, bowl: 0, water: 0, toy: 0 };
+  private readonly stay: Record<CornerThing, number> = { bed: 0, bowl: 0, water: 0, toy: 0 };
+  /** Dónde sacó el juguete o el plato (centro, px). */
+  private readonly put = { bowl: 0, toy: 0 };
   /** 0 = pegado a la izquierda, 1 = a la derecha. */
   at = 1;
-  spots: CornerSpots | null = null;
+  nook: Nook = { bed: null, taken: null };
+  /** Dónde está el plato de agua, si está siempre a la vista. */
+  waterX: number | null = null;
+  /** Dónde está el plato de comida, si se ve. */
+  bowlX: number | null = null;
 
   constructor(stage: HTMLElement, canvas: HTMLElement) {
     const el = (cls: string): HTMLDivElement => Object.assign(document.createElement('div'), { className: `corner-thing ${cls}` });
@@ -125,26 +140,55 @@ export class Corner {
     canvas.after(this.rim);
   }
 
-  set(corner: { bed: BedKind; x: number } | null, species: Species, real: boolean): void {
-    this.shown = !!corner;
-    this.box.classList.toggle('on', this.shown);
-    if (!corner) {
-      this.spots = null;
-      this.rim.style.opacity = '0';
-      return;
-    }
+  set(corner: { bed: BedKind; x: number; always: boolean; has: CornerThing[] }, species: Species, real: boolean): void {
     this.at = corner.x;
+    this.always = corner.always;
+    this.has = corner.has;
     this.real = real;
     this.want = { bed: corner.bed, species };
     this.build();
   }
 
+  owns(thing: CornerThing): boolean {
+    return this.has.includes(thing);
+  }
+
+  /** Hay algo con un lugar fijo que mover: todo si está siempre a la vista; si no, la cama. */
+  get movable(): boolean {
+    return this.fixed().length > 0;
+  }
+
+  private fixed(): CornerThing[] {
+    return ORDER.filter((t) => this.owns(t) && (this.always || t === 'bed'));
+  }
+
+  /** Saca el juguete o el plato en `x` (si no estaba a la vista) y dice dónde quedó, o null si no tiene. */
+  bring(thing: 'bowl' | 'toy', x: number): number | null {
+    if (!this.owns(thing)) return null;
+    if (!this.always && this.vis[thing] < 0.05) this.put[thing] = x;
+    this.stay[thing] = LINGER[thing];
+    return this.put[thing];
+  }
+
+  /** Alguna está apareciendo, yéndose o saltando. */
+  get changing(): boolean {
+    return this.hop > 0 || ORDER.some((t) => this.vis[t] > 0 && this.vis[t] < 1);
+  }
+
   /** Cambia la cama por el sofá, y de vuelta. */
   setSofa(on: boolean): void {
-    if (on === this.sofa) return;
-    this.sofa = on;
+    this.wantSofa = on;
+  }
+
+  private wantSofa = false;
+
+  private updateSofa(): void {
+    if (this.wantSofa === this.sofa) return;
+    // Si aparecen y se van, el sofá no se convierte en cama a la vista: se cambia cuando ya no está.
+    if (!this.always && !this.wantSofa && this.vis.bed > 0) return;
+    this.sofa = this.wantSofa;
     this.build();
-    for (const el of [this.bed, this.rim]) el.animate?.([{ opacity: 0 }, {}], { duration: 380, easing: 'ease-out' });
+    if (this.vis.bed > 0) for (const el of [this.bed, this.rim]) el.animate?.([{ opacity: 0 }, {}], { duration: 380, easing: 'ease-out' });
   }
 
   private build(): void {
@@ -176,51 +220,86 @@ export class Corner {
     this.at = Math.max(0, Math.min(1, (x - w / 2) / Math.max(1, width - w)));
   }
 
-  private width(species: Species): number {
-    return SIZE[species].bed + BOWL_W + WATER_W + SIZE[species].toy + GAP * 4;
+  private sizeOf(thing: CornerThing, species: Species): number {
+    return thing === 'bowl' ? BOWL_W : thing === 'water' ? WATER_W : SIZE[species][thing];
   }
 
-  /** El juguete da un salto cuando juega con él. */
-  nudge(dir: number): void {
+  private width(species: Species): number {
+    return this.fixed().reduce((w, t) => w + this.sizeOf(t, species) + GAP, 0);
+  }
+
+  /** El juguete da un salto cuando juega con él; si lo sacó para jugar, rueda un poco más allá. */
+  nudge(dir: number, scale: number, width: number): void {
     this.hop = 1;
     this.hopDir = dir;
+    this.stay.toy = LINGER.toy;
+    if (this.always) return;
+    const room = 60 * scale;
+    this.rollTo = Math.max(room, Math.min(width - room, this.put.toy + dir * (55 + Math.random() * 60) * scale));
   }
 
-  update(dt: number, width: number, floorY: number, scale: number, species: Species, inBed: number, bowlBusy: boolean, waterBusy: boolean): void {
-    if (!this.shown) return;
+  private rollTo: number | null = null;
+
+  /** `using`: lo que está usando la mascota. `showAll`: las estás moviendo. */
+  update(dt: number, width: number, floorY: number, scale: number, species: Species, inBed: number, busy: { bowl: boolean; water: boolean }, using: { bed: boolean; toy: boolean; bowl: boolean }, showAll: boolean): void {
+    this.updateSofa();
     const { bed, toy } = SIZE[species];
+    for (const t of ORDER) {
+      if (t !== 'water' && using[t]) this.stay[t] = LINGER[t];
+      else this.stay[t] = Math.max(0, this.stay[t] - dt);
+      const on = this.owns(t) && (this.always || this.stay[t] > 0 || (showAll && t === 'bed'));
+      this.vis[t] = Math.max(0, Math.min(1, this.vis[t] + (on ? dt / 0.35 : -dt / 0.5)));
+    }
+    // La cama va contra la orilla y lo demás hacia adentro.
     const w = this.width(species) * scale;
     const left = Math.max(0, width - w) * this.at;
-    // La cama va contra la orilla y lo demás hacia adentro.
     const right = this.at > 0.5;
-    const place = (from: number, size: number): number => left + (right ? w - (from + size) * scale : from * scale);
-    const bedX = place(GAP / 2, bed);
-    const bowlX = place(GAP * 1.5 + bed, BOWL_W);
-    const waterX = place(GAP * 2.5 + bed + BOWL_W, WATER_W);
-    const toyX = place(GAP * 3.5 + bed + BOWL_W + WATER_W, toy);
+    const xs: Partial<Record<CornerThing, number>> = {};
+    let from = GAP / 2;
+    for (const t of this.fixed()) {
+      const size = this.sizeOf(t, species);
+      xs[t] = left + (right ? w - (from + size) * scale : from * scale) + (size * scale) / 2;
+      from += size + GAP;
+    }
+    if (this.always) {
+      if (xs.bowl !== undefined) this.put.bowl = xs.bowl;
+      if (xs.toy !== undefined) this.put.toy = xs.toy;
+      this.rollTo = null;
+    } else if (this.rollTo !== null) {
+      this.put.toy += (this.rollTo - this.put.toy) * (1 - Math.exp(-5 * dt));
+      if (Math.abs(this.rollTo - this.put.toy) < 0.5) this.rollTo = null;
+    }
+    this.waterX = this.always ? xs.water ?? null : null;
+    this.bowlX = this.vis.bowl > 0.3 ? this.put.bowl : null;
+
     const ratio = (name: string, drawn: number): number => (this.real ? shot(name).h / shot(name).w : drawn);
-    const put = (el: HTMLElement, x: number, units: number, ratio: number, extra = ''): void => {
+    const show = (thing: CornerThing, el: HTMLElement, center: number, units: number, ratio: number, hidden = false, extra = '', fade = 1): void => {
+      const v = this.vis[thing];
+      const off = v <= 0 || hidden;
+      el.style.visibility = off ? 'hidden' : 'visible';
+      if (off) return;
+      const k = v * v * (3 - 2 * v);
+      el.style.opacity = (k * fade).toFixed(2);
       el.style.width = `${units * scale}px`;
-      el.style.transform = `translate(${x.toFixed(1)}px, ${(floorY + 2 - units * ratio * scale).toFixed(1)}px)${extra}`;
+      el.style.transform = `translate(${(center - (units * scale) / 2).toFixed(1)}px, ${(floorY + 2 - units * ratio * scale).toFixed(1)}px)${extra}${k < 1 ? ` scale(${(0.8 + 0.2 * k).toFixed(3)})` : ''}`;
     };
     const bedR = ratio(`cama-${this.kind}`, this.sofa ? 111 / 232 : 62 / 210);
     const bedW = this.sofa ? bed * SOFA_K : bed;
-    for (const el of [this.bed, this.rim]) put(el, bedX - ((bedW - bed) / 2) * scale, bedW, bedR);
+    show('bed', this.bed, xs.bed ?? 0, bedW, bedR);
+    show('bed', this.rim, xs.bed ?? 0, bedW, bedR, false, '', inBed);
     this.lift += ((this.sofa ? (this.real ? SOFA_SEAT.real : SOFA_SEAT.drawn) * (bed / SIZE.dog.bed) : BED_LIFT) - this.lift) * (1 - Math.exp(-10 * dt));
-    put(this.water, waterX, WATER_W, ratio('agua', 34 / 80));
-    this.water.style.visibility = waterBusy ? 'hidden' : '';
-    put(this.bowl, bowlX, BOWL_W, ratio('plato', 40 / 90));
-    this.bowl.style.visibility = bowlBusy ? 'hidden' : '';
+    show('water', this.water, xs.water ?? 0, WATER_W, ratio('agua', 34 / 80), busy.water || !this.always);
+    show('bowl', this.bowl, this.put.bowl, BOWL_W, ratio('plato', 40 / 90), busy.bowl);
     this.hop = Math.max(0, this.hop - dt / 0.9);
     const h = Math.abs(Math.sin(this.hop * Math.PI * 2)) * this.hop;
-    put(this.toy, toyX + this.hopDir * Math.sin(this.hop * Math.PI) * 10 * scale, toy, ratio(`juguete-${species}`, species === 'dog' ? 21 / 44 : 28.6 / 30), ` translateY(${(-h * 24 * scale).toFixed(1)}px) rotate(${(h * 40 * this.hopDir).toFixed(1)}deg)`);
-    this.rim.style.opacity = inBed.toFixed(2);
-    this.spots = {
-      bed: { x: bedX + (bed * scale) / 2, half: (bed * scale) / 2 },
-      bowl: bowlX + (BOWL_W * scale) / 2,
-      water: waterX + (WATER_W * scale) / 2,
-      toy: toyX + (toy * scale) / 2,
-      left, right: left + w,
+    const sway = this.always ? this.hopDir * Math.sin(this.hop * Math.PI) * 10 * scale : 0;
+    show('toy', this.toy, this.put.toy + sway, toy, ratio(`juguete-${species}`, species === 'dog' ? 21 / 44 : 28.6 / 30), false,
+      ` translateY(${(-h * 24 * scale).toFixed(1)}px) rotate(${(h * 40 * this.hopDir).toFixed(1)}deg)`);
+
+    const half = (bed * scale) / 2;
+    this.nook = {
+      bed: xs.bed === undefined ? null : { x: xs.bed, half, shown: this.vis.bed > 0.5 },
+      taken: this.always && w > 0 ? { left, right: left + w } : this.vis.bed > 0 && xs.bed !== undefined ? { left: xs.bed - half, right: xs.bed + half } : null,
     };
   }
 }

@@ -34,7 +34,12 @@ interface PanelSettings {
   workModes: [string, string][];
   gear: boolean;
   surprises: boolean;
-  corner: boolean;
+  thingsAlways: boolean;
+  showBed: boolean;
+  showBowl: boolean;
+  showWater: boolean;
+  showToy: boolean;
+  canMove: boolean;
   level: number;
   things: Record<Thing, { id: string; label: string; level: number }[]>;
   head: string;
@@ -54,7 +59,7 @@ const lead = $<HTMLSelectElement>('meetingLeadMin');
 const status = $<HTMLParagraphElement>('calendar-status');
 const checks = [
   'sound', 'deviceAlerts', 'taskNudges', 'quietInMeetings', 'shortcuts', 'endOfDay', 'weeklySummary', 'lateNight', 'eyeBreaks', 'costumes',
-  'dailyQuote', 'showTimer', 'speak', 'postureReminders', 'gear', 'corner', 'surprises',
+  'dailyQuote', 'showTimer', 'speak', 'postureReminders', 'gear', 'surprises', 'showBed', 'showBowl', 'showWater', 'showToy',
 ] as const;
 const coat = $<HTMLSelectElement>('coat');
 const style = $<HTMLSelectElement>('style');
@@ -99,12 +104,16 @@ function loadThings(s: PanelSettings): void {
     }));
     el.value = s[key];
   }
-  $<HTMLButtonElement>('moveCorner').disabled = !s.corner;
+  $<HTMLSelectElement>('thingsAlways').value = s.thingsAlways ? '1' : '';
+  const move = $<HTMLButtonElement>('moveCorner');
+  move.disabled = !s.canMove;
+  move.textContent = s.thingsAlways ? 'Mover su rincón' : 'Mover su cama';
 }
 for (const key of ['head', 'keyboard', 'bed'] as const) {
   const el = $<HTMLSelectElement>(key);
   el.addEventListener('change', () => void set({ [key]: el.value }));
 }
+$<HTMLSelectElement>('thingsAlways').addEventListener('change', (e) => void set({ thingsAlways: (e.target as HTMLSelectElement).value === '1' }));
 $('moveCorner').addEventListener('click', () => void panel().invoke('corner:move'));
 
 async function load(): Promise<void> {

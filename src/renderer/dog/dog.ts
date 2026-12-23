@@ -80,8 +80,12 @@ export interface DogHooks {
   revealTreat(t: TreatTarget): void;
   /** Dónde está el punto del puntero láser (o null si está apagado). */
   laser(): { x: number } | null;
-  /** Su rincón (cama, juguete y hasta dónde ocupa), o null si no se muestra. */
-  corner(): { bed: { x: number; half: number }; toy: number; left: number; right: number } | null;
+  /** Su cama y lo que ocupan sus cosas. */
+  nook(): { bed: { x: number; half: number; shown: boolean } | null; taken: { left: number; right: number } | null };
+  /** Saca el juguete o el plato y dice dónde está, o null si no tiene. */
+  bring(thing: 'toy' | 'bowl'): number | null;
+  /** Le dio sed (o llegó al plato vacío y tiene hambre). */
+  need(what: 'water' | 'food'): void;
   /** Le dio un empujón a su juguete. */
   nudgeToy(dir: 1 | -1): void;
 }
@@ -238,7 +242,13 @@ export class Dog {
   /** Estás en una reunión: se queda sentado de frente, con sus audífonos. */
   private callWant = false;
   /** A qué va caminando: a acostarse en su cama o a jugar con su juguete. */
-  private errand: 'bed' | 'toy' | null = null;
+  private errand: 'bed' | 'toy' | 'bowl' | null = null;
+  /** Dónde está el juguete o el plato al que va, cuántas vueltas más juega y si se lo pediste (s). */
+  private thingX = 0;
+  private toyLeft = 0;
+  private toyAsk = 0;
+  /** Cuánto falta (s) para que le dé sed, se aburra o reclame comida. */
+  private readonly needIn = { water: rand(480, 1080), toy: rand(100, 220), food: rand(40, 90) };
   /** Llegó a la cama: cuánto rato echarse, y cuánto dormir después (0 = no duerme). */
   private restPlan: { lie: number; sleep: number } | null = null;
   private onBed = false;
@@ -429,6 +439,8 @@ export class Dog {
     this.errand = null;
     // "idle" es la pausa para acomodarse antes de echarse; cualquier otra cosa cancela la siesta.
     if (state !== 'idle' && state !== 'lie') this.restPlan = null;
+    // Se distrajo con otra cosa: deja de jugar.
+    if (!['idle', 'walk', 'happy'].includes(state)) this.toyLeft = 0;
     // Si lo interrumpen mientras come, el premio queda libre.
     if (this.state === 'eat' && state !== 'eat' && !this.ate && this.goalTreat?.claimedBy === this) this.goalTreat.claimedBy = null;
     this.state = state;
@@ -460,20 +472,20 @@ export class Dog {
   }
 
   private atBed(): boolean {
-    const c = this.hooks.corner();
-    return this.onBed && !!c && Math.abs(this.x - c.bed.x) < c.bed.half * 0.3;
+    const { bed } = this.hooks.nook();
+    return this.onBed && !!bed && Math.abs(this.x - bed.x) < bed.half * 0.3;
   }
 
   /** Se echa en su cama (o donde esté, si no tiene) y, si `sleep` > 0, se duerme. */
   private rest(lie: number, sleep = 0): void {
-    const c = this.hooks.corner();
-    if (!c || this.atBed()) {
+    const { bed } = this.hooks.nook();
+    if (!bed || this.atBed()) {
       this.enter('lie', lie);
       this.restPlan = sleep > 0 ? { lie, sleep } : null;
       return;
     }
     const [lo, hi] = this.bounds();
-    this.targetX = clamp(c.bed.x, lo, hi);
+    this.targetX = clamp(bed.x, lo, hi);
     this.enter('walk');
     this.errand = 'bed';
     this.restPlan = { lie, sleep };
@@ -481,46 +493,107 @@ export class Dog {
 
   /** Va a jugar con su juguete. */
   private goToy(): boolean {
-    const c = this.hooks.corner();
-    if (!c) return false;
-    const side = c.toy >= this.x ? 1 : -1;
+    return this.goThing('toy');
+  }
+
+  /** Aparece el juguete (o el plato vacío) y va hasta él. */
+  private goThing(thing: 'toy' | 'bowl'): boolean {
+    const x = this.hooks.bring(thing);
+    if (x === null) return false;
+    const side = x >= this.x ? 1 : -1;
     const [lo, hi] = this.bounds();
-    this.targetX = clamp(c.toy - side * this.reach * this.scale, lo, hi);
+    this.targetX = clamp(x - side * this.reach * this.scale, lo, hi);
     this.enter('walk');
-    this.errand = 'toy';
+    this.errand = thing;
+    this.thingX = x;
     return true;
+  }
+
+  /** Lo que está usando de sus cosas, para que sigan a la vista. */
+  get using(): { bed: boolean; toy: boolean; bowl: boolean } {
+    return {
+      bed: this.errand === 'bed' || this.onBed,
+      toy: this.errand === 'toy' || this.toyLeft > 0,
+      bowl: this.errand === 'bowl',
+    };
+  }
+
+  /** Le pediste que juegue con su juguete. */
+  askToy(): void {
+    this.toyAsk = 15;
+  }
+
+  private noticeToyAsk(): boolean {
+    if (this.toyAsk <= 0 || this.awayMode) return false;
+    this.toyAsk = 0;
+    this.startToy();
+    return true;
+  }
+
+  /** Juega un rato: lo empuja, lo persigue y lo vuelve a empujar. */
+  private startToy(): boolean {
+    this.needIn.toy = rand(150, 330);
+    if (!this.goToy()) return false;
+    this.toyLeft = 2 + Math.floor(Math.random() * 2);
+    return true;
+  }
+
+  /** Le da sed, se aburre o le da hambre: hace algo al respecto. */
+  private noticeNeed(): boolean {
+    if (this.night || this.focusMode || this.restKind) return false;
+    if (this.needIn.water <= 0) {
+      this.needIn.water = rand(900, 1800);
+      this.hooks.need('water');
+      return false;
+    }
+    if (this.food < 25 && this.needIn.food <= 0) {
+      this.needIn.food = rand(500, 900);
+      if (this.goThing('bowl')) return true;
+    }
+    return this.needIn.toy <= 0 && !this.sad && this.startToy();
+  }
+
+  /** Ya tomó agua (contigo o porque le dio sed). */
+  drank(): void {
+    this.needIn.water = rand(900, 1800);
   }
 
   /** Cuánto está adentro de la cama: sube al entrar y baja al salir. */
   private updateBed(dt: number): void {
-    const c = this.hooks.corner();
-    const d = c ? Math.abs(this.x - c.bed.x) : Infinity;
+    const { bed } = this.hooks.nook();
+    const d = bed ? Math.abs(this.x - bed.x) : Infinity;
     // Comiendo al lado de la cama ya no está adentro, aunque la cola alcance a quedar encima.
-    if (!c || this.state === 'drag' || this.state === 'fall' || this.state === 'eat') this.onBed = false;
-    else if (this.errand === 'bed') this.onBed = d < c.bed.half * 1.1;
-    else if (this.state === 'land' && d < c.bed.half * 0.4) this.onBed = true;
-    else if (d > c.bed.half) this.onBed = false;
-    const goal = this.onBed && c ? clamp(1.5 - d / (c.bed.half * 0.66), 0, 1) : 0;
+    if (!bed || this.state === 'drag' || this.state === 'fall' || this.state === 'eat') this.onBed = false;
+    else if (this.errand === 'bed') this.onBed = d < bed.half * 1.1;
+    else if (this.state === 'land' && bed.shown && d < bed.half * 0.4) this.onBed = true;
+    else if (d > bed.half) this.onBed = false;
+    const goal = this.onBed && bed ? clamp(1.5 - d / (bed.half * 0.66), 0, 1) : 0;
     this.bedIn += (goal - this.bedIn) * (1 - Math.exp(-(this.state === 'drag' ? 20 : 9) * dt));
     if (this.bedIn < 0.004) this.bedIn = 0;
   }
 
   /** Llegó adonde iba caminando. */
   private arrive(): void {
-    const c = this.hooks.corner();
-    const errand = c ? this.errand : null;
-    const plan = this.restPlan;
-    if (errand === 'bed' && c && plan) {
+    const { bed } = this.hooks.nook();
+    const { errand, restPlan: plan } = this;
+    if (errand === 'bed' && bed && plan) {
       // Se da vuelta hacia el centro de la pantalla y se acomoda.
-      const inward = c.bed.x < this.world.width / 2 ? 1 : -1;
+      const inward = bed.x < this.world.width / 2 ? 1 : -1;
       const turns = this.facing !== inward;
       this.enter('idle', turns ? 1.5 : 0.5);
       this.facing = inward;
       this.restPlan = plan;
       return;
     }
-    if (errand === 'toy' && c) {
-      this.facing = c.toy >= this.x ? 1 : -1;
+    if (errand === 'bowl') {
+      // Plato vacío: se sienta al lado y te mira.
+      this.enter('sit', rand(5, 8));
+      this.facing = this.thingX >= this.x ? 1 : -1;
+      this.hooks.need('food');
+      return;
+    }
+    if (errand === 'toy') {
+      this.facing = this.thingX >= this.x ? 1 : -1;
       this.hooks.nudgeToy(this.facing);
       this.enter('happy', 1.6);
       return;
@@ -616,7 +689,7 @@ export class Dog {
     const kind = this.restKind;
     if (!kind || this.callWant || this.workHold > 0 || this.stayT > 0 || this.awayMode) return false;
     if (kind === 'phone') this.goSit('phone');
-    else if (this.posture === 'lie' && (this.atBed() || !this.hooks.corner())) return false;
+    else if (this.posture === 'lie' && (this.atBed() || !this.hooks.nook().bed)) return false;
     else this.rest(rand(20, 35), 0);
     return true;
   }
@@ -660,7 +733,7 @@ export class Dog {
     const left = this.x < (lo + hi) / 2;
     let spot = left ? Math.min(lo + margin, hi) : Math.max(hi - margin, lo);
     // Si ahí está su rincón, se instala justo al lado: el teclado no va encima de la cama.
-    const c = this.hooks.corner();
+    const c = this.hooks.nook().taken;
     const need = 95 * this.scale;
     if (c && spot > c.left - need && spot < c.right + need) spot = clamp(left ? c.right + need : c.left - need, lo, hi);
     // Cerca basta, mientras no quede encima de sus cosas.
@@ -997,6 +1070,8 @@ export class Dog {
     this.faceUserT = Math.max(0, this.faceUserT - dt);
     this.workHold = Math.max(0, this.workHold - dt);
     this.cheerT = Math.max(0, this.cheerT - dt);
+    this.toyAsk = Math.max(0, this.toyAsk - dt);
+    for (const k of ['water', 'toy', 'food'] as const) this.needIn[k] -= dt;
     this.surpriseIn = Math.max(0, this.surpriseIn - dt);
     this.updateBed(dt);
     this.updateLook(dt);
@@ -1112,13 +1187,13 @@ export class Dog {
     switch (this.state) {
       case 'idle':
         if (this.noticeTreat() || this.noticeHidden() || this.noticeLaser() || this.noticeBall() || this.noticeCursor()) return;
-        if (this.stateT > 0.3 && (this.noticeCheer() || this.noticeWork())) return;
+        if (this.stateT > 0.3 && (this.noticeCheer() || this.noticeToyAsk() || this.noticeWork())) return;
         if (!this.restPlan && this.stateT > 0.3 && this.noticeRest()) return;
         if (this.restPlan) {
           const { lie, sleep } = this.restPlan;
           // Se acomoda hasta quedar al centro de la cama.
-          const c = this.hooks.corner();
-          if (c && this.onBed) this.x += (c.bed.x - this.x) * (1 - Math.exp(-3 * dt));
+          const { bed } = this.hooks.nook();
+          if (bed && this.onBed) this.x += (bed.x - this.x) * (1 - Math.exp(-3 * dt));
           if (this.stateT >= this.stateDur) this.rest(lie, sleep);
           break;
         }
@@ -1128,19 +1203,19 @@ export class Dog {
 
       case 'walk':
         if (this.noticeTreat() || this.noticeHidden() || this.noticeLaser() || this.noticeBall() || this.noticeCursor()) return;
-        if (this.noticeCheer() || this.noticeWork() || (this.errand !== 'bed' && this.noticeRest())) return;
+        if (this.noticeCheer() || this.noticeToyAsk() || this.noticeWork() || (this.errand !== 'bed' && this.noticeRest())) return;
         if (this.moveToward(dt, 42)) this.arrive();
         break;
 
       case 'sniff':
         if (this.noticeTreat() || this.noticeHidden() || this.noticeLaser() || this.noticeBall() || this.noticeCursor()) return;
-        if (this.noticeCheer() || this.noticeWork() || this.noticeRest()) return;
+        if (this.noticeCheer() || this.noticeToyAsk() || this.noticeWork() || this.noticeRest()) return;
         if (this.moveToward(dt, 20)) this.enter('idle', rand(1.5, 4));
         break;
 
       case 'sit':
         if (this.noticeTreat() || this.noticeHidden() || this.noticeLaser() || this.noticeBall() || this.noticeCursor()) return;
-        if (this.stateT > 0.3 && (this.noticeCheer() || this.noticeWork() || this.noticeRest())) return;
+        if (this.stateT > 0.3 && (this.noticeCheer() || this.noticeToyAsk() || this.noticeWork() || this.noticeRest())) return;
         if (this.stateT >= this.stateDur) {
           const r = Math.random();
           if (this.awayMode || this.focusMode || r < 0.3) this.enter('lie', rand(8, 18));
@@ -1151,11 +1226,11 @@ export class Dog {
 
       case 'lie':
         if (this.noticeTreat() || this.noticeHidden() || this.noticeLaser() || this.noticeBall()) return;
-        if (this.stateT > 0.3 && (this.noticeCheer() || this.noticeWork() || this.noticeRest())) return;
+        if (this.stateT > 0.3 && (this.noticeCheer() || this.noticeToyAsk() || this.noticeWork() || this.noticeRest())) return;
         if (this.stateT >= this.stateDur) {
           const r = Math.random();
           // Para dormir, a su cama.
-          const doze = (dur: number): void => (this.hooks.corner() && !this.atBed() ? this.rest(1.5, dur) : this.enter('sleep', dur));
+          const doze = (dur: number): void => (this.hooks.nook().bed && !this.atBed() ? this.rest(1.5, dur) : this.enter('sleep', dur));
           if (this.restPlan && this.restPlan.sleep > 0) doze(this.restPlan.sleep);
           else if (this.awayMode) doze(1);
           else if (this.restKind) r < 0.5 ? doze(rand(15, 30)) : this.enter('lie', rand(12, 25));
@@ -1240,7 +1315,7 @@ export class Dog {
           this.enter('idle', 1);
           break;
         }
-        const reach = this.reach * this.scale;
+        const reach = (this.reach - (treat.wet ? 14 : 0)) * this.scale;
         // Se detiene con el hocico sobre el premio, del lado desde el que viene.
         const side = treat.x >= this.x ? 1 : -1;
         this.targetX = treat.x - side * reach;
@@ -1486,6 +1561,11 @@ export class Dog {
   private chooseFromIdle(): void {
     if (this.awayMode) return this.rest(1.2);
     if (this.focusMode) return this.rest(rand(20, 40));
+    if (this.toyLeft > 0) {
+      this.toyLeft--;
+      if (this.goToy()) return;
+    }
+    if (this.noticeNeed()) return;
     if (this.surprises && this.surpriseIn <= 0 && !this.night && !this.sad) {
       this.surpriseIn = rand(600, 1300);
       if (Math.random() < 0.65 ? this.peek() : this.kiss()) return;
@@ -1499,7 +1579,6 @@ export class Dog {
       if (!(trick === 'spin' && (this.sad || this.food < 25))) return this.enter(trick, dur);
     }
     if (this.night && Math.random() < 0.6) return this.rest(rand(10, 25));
-    if (!this.night && !this.sad && Math.random() < 0.08 && this.goToy()) return;
     // Triste o con hambre: se mueve menos.
     const r = Math.random() * (this.sad || this.food < 25 ? 0.6 : 1) + (this.sad ? 0.4 : 0);
     if (r < 0.45) this.startWalk();

@@ -12,6 +12,8 @@ export type KeyboardKind = 'pastel' | 'white' | 'black' | 'rgb' | 'retro';
 export type BedKind = 'classic' | 'blue' | 'cloud' | 'royal';
 /** Cómo descansa contigo en las pausas: con su manta, en su mini sofá o mirando el celular. */
 export type RestKind = 'blanket' | 'sofa' | 'phone';
+/** Sus cosas en el escritorio. */
+export type CornerThing = 'bed' | 'bowl' | 'water' | 'toy';
 export type DogStyle = '2d' | '3d' | 'photo';
 export type DogCommand = 'sit' | 'lie' | 'spin' | 'bark' | 'stay' | 'shake' | 'yawn' | 'bow' | 'sleep' | 'look' | 'tilt';
 export type Ambient = 'off' | 'rain' | 'waves' | 'brown';
@@ -43,6 +45,8 @@ export type PetEvent =
   | { type: 'drink' }
   /** Empieza (o termina, con null) a descansar contigo. */
   | { type: 'rest'; kind: RestKind | null }
+  /** Que juegue con su juguete. */
+  | { type: 'toy' }
   /** Se asoma por la orilla de la pantalla, o te da un besito. */
   | { type: 'visit'; how: 'peek' | 'kiss' }
   | { type: 'reminder'; text: string }
@@ -56,8 +60,8 @@ export type PetEvent =
       gear: boolean;
       /** De vez en cuando se asoma a verte o te da un besito. */
       surprises: boolean;
-      /** Su rincón: qué cama y dónde (0 = izquierda, 1 = derecha), o null si no se muestra. */
-      corner: { bed: BedKind; x: number } | null;
+      /** Sus cosas: cuáles tiene, qué cama y dónde va (0 = izquierda, 1 = derecha), y si están siempre a la vista o aparecen cuando las necesita. */
+      corner: { bed: BedKind; x: number; always: boolean; has: CornerThing[] };
     }
   /** Para mover su rincón arrastrándolo. */
   | { type: 'move-corner' }

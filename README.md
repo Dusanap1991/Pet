@@ -113,11 +113,12 @@ Para Windows y macOS.
   una gotita de sudor; si paras después de escribir harto, se estira o celebra contigo.
   Usa lentes para trabajar, audífonos durante las reuniones de tu calendario (se queda
   sentada de frente, tranquila) y gorro de dormir de noche. Se puede apagar en Ajustes.
-- **Su propio rincón**: una cama, sus platos y un juguete en una orilla de la pantalla. Va
-  a dormir a su cama, come en su plato y de vez en cuando juega con su juguete. No
-  atrapa clics: puedes seguir usando lo que hay detrás. Con "Sus cosas → Mover su
-  rincón" lo llevas adonde quieras, o lo escondes.
-- **Toma agua contigo**: tiene su plato de agua. Cuando te avisa que tomes, va y bebe; y
+- **Sus cosas aparecen cuando las necesita**: la pantalla queda limpia. Si tiene sueño
+  aparece su cama; si tiene sed, su plato de agua; si se aburre, su juguete; si tiene
+  hambre, su plato (y te pide comida). Cuando termina, desaparecen. No atrapan clics. En
+  "Sus cosas → Qué aparece en la pantalla" (o en Ajustes) puedes quitar cada una, o
+  dejarlas siempre a la vista en su rincón, que mueves adonde quieras.
+- **Toma agua contigo**: cuando te avisa que tomes, aparece su plato y bebe; y
   si anotas un vaso te acompaña con un trago o lo celebra.
 - **Descansa cuando tú descansas**: en las pausas del foco y del Pomodoro se tapa con su
   manta, se echa en su mini sofá o mira el celular (va cambiando). También desde el menú:

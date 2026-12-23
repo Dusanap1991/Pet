@@ -75,11 +75,20 @@
           <span>Cama</span>
           <select id="bed"></select>
         </label>
-        <div class="check">
-          <input id="corner" type="checkbox" aria-labelledby="corner-l" />
-          <span id="corner-l">Mostrar su rincón (cama, plato y juguete)</span>
-          <button type="button" id="moveCorner">Mover</button>
+        <label class="field inline">
+          <span>En la pantalla</span>
+          <select id="thingsAlways">
+            <option value="">Cada cosa cuando la necesita</option>
+            <option value="1">Siempre a la vista</option>
+          </select>
+        </label>
+        <div class="checks" role="group" aria-label="Qué cosas tiene">
+          <label class="check"><input id="showBed" type="checkbox" /><span>Cama y sofá</span></label>
+          <label class="check"><input id="showBowl" type="checkbox" /><span>Plato de comida</span></label>
+          <label class="check"><input id="showWater" type="checkbox" /><span>Plato de agua</span></label>
+          <label class="check"><input id="showToy" type="checkbox" /><span>Juguete</span></label>
         </div>
+        <p class="hint first">La cama aparece cuando tiene sueño, el agua cuando tiene sed, el juguete cuando se aburre y el plato cuando tiene hambre. Lo que desmarques no aparece más. <button type="button" id="moveCorner">Mover su cama</button></p>
         <label class="check">
           <input id="gear" type="checkbox" />
           <span>Lentes al trabajar, audífonos en las reuniones y gorro de dormir</span>

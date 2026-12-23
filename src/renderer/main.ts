@@ -157,6 +157,7 @@ function hooks(v: DogView): DogHooks {
       treats.remove(t);
       if (kind === 'water') {
         drankAt = performance.now();
+        dog.drank();
         bubble.say(mainView.species === 'cuy' ? '¡Qué fresquita! 💧' : '¡Slurp! Qué rica 💧', 2500);
       } else if (prey) {
         const s = v.dog.scale;
@@ -177,8 +178,14 @@ function hooks(v: DogView): DogHooks {
     carryBall: (x, y) => ball?.carry(x, y),
     dropBall: (vx) => ball?.drop(vx),
     played: onFetched,
-    corner: () => corner.spots,
-    nudgeToy: (dir) => corner.nudge(dir),
+    nook: () => corner.nook,
+    bring: (thing) => corner.bring(thing, nearSpot()),
+    nudgeToy: (dir) => corner.nudge(dir, scale, world.width),
+    need: (what) => {
+      if (what === 'water') {
+        if (performance.now() - drankAt > 8 * 60_000 && corner.owns('water')) goDrink();
+      } else if (!dnd) bubble.say('¿Me sirves comida? 🥣', 3500);
+    },
   };
 }
 
@@ -256,8 +263,8 @@ function handle(e: PetEvent): void {
       break;
     }
     case 'meal':
-      // En su plato, si tiene su rincón a la vista.
-      treats.serve(corner.spots?.bowl ?? farSpot(), scale);
+      // En su plato, si está a la vista.
+      treats.serve(corner.bowlX ?? farSpot(), scale);
       dog.remind('¡Comida! 🍽️', 2000);
       break;
     case 'hide': {
@@ -313,7 +320,7 @@ function handle(e: PetEvent): void {
       const head = dog.headOffset();
       for (let i = 0; i < 4; i++) fx.drop(head.x, head.y - 30 * scale, scale, i * 0.18);
       // Te da el ejemplo: va a su plato y toma agua.
-      goDrink();
+      if (corner.owns('water')) goDrink();
       break;
     }
     case 'glass': {
@@ -321,7 +328,7 @@ function handle(e: PetEvent): void {
       const head = dog.headOffset();
       for (let i = 0; i < (e.goal ? 7 : 3); i++) fx.drop(head.x, head.y - 30 * scale, scale, i * 0.12);
       // Te acompaña con un trago; si recién tomó (o cumpliste la meta), lo celebra.
-      if (e.goal || treats.poured || performance.now() - drankAt < 4 * 60_000) dog.cheer();
+      if (e.goal || treats.poured || !corner.owns('water') || performance.now() - drankAt < 4 * 60_000) dog.cheer();
       else goDrink();
       break;
     }
@@ -332,6 +339,9 @@ function handle(e: PetEvent): void {
     case 'rest':
       dog.setResting(e.kind);
       corner.setSofa(e.kind === 'sofa');
+      break;
+    case 'toy':
+      dog.askToy();
       break;
     case 'visit':
       visit = { how: e.how, until: performance.now() + 9000 };
@@ -414,12 +424,18 @@ function goVisit(): void {
   }
 }
 
-/** Va a tomar agua: a su rincón o, si no se muestra, a un plato que aparece cerca. */
-function goDrink(): void {
-  if (corner.spots) return treats.pour(corner.spots.water, scale, true);
+/** Un lugar cerca, hacia donde mira si cabe. */
+function nearSpot(): number {
   const margin = 110 * scale;
-  const x = dog.x + dog.facing * 170 * scale;
-  treats.pour(x > margin && x < world.width - margin ? x : dog.x - dog.facing * 170 * scale, scale, false);
+  const { taken } = corner.nook;
+  const free = (x: number): boolean => x > margin && x < world.width - margin && !(taken && x > taken.left - 20 * scale && x < taken.right + 20 * scale);
+  const [ahead, behind] = [1, -1].map((side) => dog.x + side * dog.facing * 170 * scale);
+  return free(ahead) || !free(behind) ? Math.max(margin, Math.min(world.width - margin, ahead)) : behind;
+}
+
+/** Va a tomar agua: a su rincón si está siempre a la vista; si no, a un plato que aparece cerca. */
+function goDrink(): void {
+  treats.pour(corner.waterX ?? nearSpot(), scale, corner.waterX !== null);
 }
 
 /** Se comió algo: cada cosa llena distinto; la salchicha es su favorita. */
@@ -740,7 +756,7 @@ function updateInteractivity(dt: number): void {
 let moving: { veil: HTMLElement; from: number; timer: number } | null = null;
 
 function startMoving(): void {
-  if (moving || hunting() || !corner.spots) return;
+  if (moving || hunting() || !corner.movable) return;
   const veil = Object.assign(document.createElement('div'), { className: 'move-veil' });
   stage.insertBefore(veil, stage.firstChild);
   // Si te arrepientes o te vas, no se queda atrapando clics.
@@ -816,7 +832,7 @@ function frame(now: number): void {
   // Con los perros quietos no hace falta dibujar a 60 cuadros por segundo.
   // (Las "z" del sueño flotan despacio: no justifican subir el ritmo.)
   const busy = treats.active || !!hunt || laserUntil > now || pressing || holdingBall || (ball?.moving ?? false) ||
-    (fx.active && !dog.sleeping) || !!moving;
+    (fx.active && !dog.sleeping) || !!moving || corner.changing;
   const sleeping = dog.sleeping;
   // Trabajando pero sin teclear: tampoco.
   const calm = (dog.calm && !mainView.wardrobe.changing) || ((dog.atDesk || dog.inCall || dog.onPhone) && !mainView.desk.typing);
@@ -835,7 +851,7 @@ function frame(now: number): void {
   }
   updateWork(now, dt);
   if (moving) corner.drag(world.cursorX, world.width, scale, mainView.species);
-  corner.update(dt, world.width, world.floorY, scale, mainView.species, dog.bedIn, treats.served, treats.poured);
+  corner.update(dt, world.width, world.floorY, scale, mainView.species, dog.bedIn, { bowl: treats.served, water: treats.poured }, dog.using, !!moving);
   goVisit();
   mainView.bedLift = corner.lift;
   dog.surprises = surprises && !dnd && !working && !hunting() && !routine && !rain;

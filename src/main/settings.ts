@@ -2,7 +2,7 @@ import { BEDS, HEADS, KEYBOARDS } from './growth';
 import { WORK_MODES, type WorkMode } from './work';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { Ambient, BedKind, Coat, CuyCoat, DogStyle, HeadKind, KeyboardKind, PetSize, Species } from '../shared/types';
+import type { Ambient, BedKind, Coat, CornerThing, CuyCoat, DogStyle, HeadKind, KeyboardKind, PetSize, Species } from '../shared/types';
 
 export interface Settings {
   size: PetSize;
@@ -58,8 +58,14 @@ export interface Settings {
   head: HeadKind;
   keyboard: KeyboardKind;
   bed: BedKind;
-  /** Mostrar su rincón (cama, plato y juguete), y dónde: 0 = izquierda, 1 = derecha. */
-  corner: boolean;
+  /** Sus cosas: ¿siempre a la vista?, o cada una aparece cuando la necesita y después se va. */
+  thingsAlways: boolean;
+  /** Cuáles tiene (las demás no aparecen nunca). */
+  showBed: boolean;
+  showBowl: boolean;
+  showWater: boolean;
+  showToy: boolean;
+  /** Dónde va su rincón: 0 = izquierda, 1 = derecha. */
   cornerX: number;
   /** Primer día juntos ("AAAA-MM-DD"), para el aniversario. */
   firstDay: string;
@@ -113,7 +119,11 @@ export const DEFAULT_SETTINGS: Settings = {
   head: 'none',
   keyboard: 'pastel',
   bed: 'classic',
-  corner: true,
+  thingsAlways: false,
+  showBed: true,
+  showBowl: true,
+  showWater: true,
+  showToy: true,
   cornerX: 1,
   firstDay: '',
   trainingPoints: 0,
@@ -146,6 +156,16 @@ export const CUY_COATS: [CuyCoat, string][] = [
 ];
 export const STYLES: [DogStyle, string][] = [['photo', 'Realista'], ['2d', 'Dibujo'], ['3d', '3D']];
 export const MAX_NAME = 24;
+
+/** Sus cosas, con el ajuste que las muestra o las quita. */
+export const THINGS: { id: CornerThing; key: 'showBed' | 'showBowl' | 'showWater' | 'showToy'; label: string }[] = [
+  { id: 'bed', key: 'showBed', label: 'Cama y sofá' },
+  { id: 'bowl', key: 'showBowl', label: 'Plato de comida' },
+  { id: 'water', key: 'showWater', label: 'Plato de agua' },
+  { id: 'toy', key: 'showToy', label: 'Juguete' },
+];
+
+export const thingsShown = (s: Settings): CornerThing[] => THINGS.filter((t) => s[t.key]).map((t) => t.id);
 
 /** Acepta cualquier cosa leída del disco y devuelve una configuración válida. */
 export function sanitizeSettings(raw: unknown): Settings {
@@ -194,7 +214,11 @@ export function sanitizeSettings(raw: unknown): Settings {
   if (BEDS.some(({ id }) => id === r.bed)) out.bed = r.bed as BedKind;
   if (typeof r.gear === 'boolean') out.gear = r.gear;
   if (typeof r.surprises === 'boolean') out.surprises = r.surprises;
-  if (typeof r.corner === 'boolean') out.corner = r.corner;
+  // Antes se escondía todo el rincón junto: quien lo tenía escondido sigue sin cama ni juguete.
+  if (r.corner === false) out.showBed = out.showToy = false;
+  for (const key of ['thingsAlways', 'showBed', 'showBowl', 'showWater', 'showToy'] as const) {
+    if (typeof r[key] === 'boolean') out[key] = r[key] as boolean;
+  }
   if (typeof r.cornerX === 'number' && r.cornerX >= 0 && r.cornerX <= 1) out.cornerX = r.cornerX;
   if (typeof r.postureReminders === 'boolean') out.postureReminders = r.postureReminders;
   if (typeof r.firstDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.firstDay)) out.firstDay = r.firstDay;

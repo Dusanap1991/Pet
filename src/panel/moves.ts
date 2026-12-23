@@ -58,6 +58,7 @@ function propsOf(prop: MoveProp, view: MovesView): [string, number, number, numb
     case 'sofa': return [['cama-sofa', 0, -seat, small ? 176 : 232, false], ['cama-sofa-borde', 0, -seat, small ? 176 : 232, true]];
     case 'phone': return [[`celular-${s}`, small ? 0.8 : -2.2, -2, null, true]];
     case 'keyboard': return [[`teclado-${view.keyboard}`, small ? 0 : -2, -9, small ? 92 : 84, true]];
+    case 'toy': return [[`juguete-${s}`, small ? 66 : 92, 0, small ? 24 : 34, true]];
     case 'ball': return [['pelota', small ? 66 : 92, 0, 20, true]];
   }
 }
@@ -81,7 +82,7 @@ function stage(move: Move, view: MovesView): HTMLElement {
     k = view.species === 'cuy' ? 1.05 : 0.82;
     y = SEAT[view.species];
     x = 0;
-  } else if (move.prop === 'water' || move.prop === 'meal' || move.prop === 'ball') {
+  } else if (move.prop === 'water' || move.prop === 'meal' || move.prop === 'ball' || move.prop === 'toy') {
     k = Math.min(k, 0.92);
     x -= 20;
   } else if (move.prop === 'blanket') {

@@ -573,21 +573,11 @@ body.demo.dark {
   pointer-events: none;
 }
 
-.corner {
-  opacity: 0;
-  transition: opacity 0.4s ease;
-}
-
-.corner.on {
-  opacity: 1;
-}
-
 .corner-thing {
   line-height: 0;
-}
-
-.corner-thing.rim {
-  opacity: 0;
+  visibility: hidden;
+  /* Aparecen creciendo desde el suelo. */
+  transform-origin: 50% 100%;
 }
 
 .corner-thing svg {

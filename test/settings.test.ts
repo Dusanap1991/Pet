@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { DEFAULT_SETTINGS, loadSettings, sanitizeSettings, saveSettings } from '../src/main/settings';
+import { DEFAULT_SETTINGS, loadSettings, sanitizeSettings, saveSettings, thingsShown } from '../src/main/settings';
 
 test('descarta valores inválidos y conserva los válidos', () => {
   assert.deepEqual(sanitizeSettings(null), DEFAULT_SETTINGS);
@@ -47,8 +47,16 @@ test('la mascota puede ser perro o cuy, cada una con sus colores', () => {
 });
 
 test('sus cosas: solo acepta lo que existe y una posición dentro de la pantalla', () => {
-  const ok = sanitizeSettings({ head: 'crown', keyboard: 'rgb', bed: 'cloud', corner: false, cornerX: 0.25, gear: false });
-  assert.deepEqual([ok.head, ok.keyboard, ok.bed, ok.corner, ok.cornerX, ok.gear], ['crown', 'rgb', 'cloud', false, 0.25, false]);
-  const bad = sanitizeSettings({ head: 'casco', keyboard: 3, bed: null, corner: 'si', cornerX: 4, gear: 1 });
-  assert.deepEqual([bad.head, bad.keyboard, bad.bed, bad.corner, bad.cornerX, bad.gear], ['none', 'pastel', 'classic', true, 1, true]);
+  const ok = sanitizeSettings({ head: 'crown', keyboard: 'rgb', bed: 'cloud', thingsAlways: true, showWater: false, cornerX: 0.25, gear: false });
+  assert.deepEqual([ok.head, ok.keyboard, ok.bed, ok.thingsAlways, ok.showWater, ok.showBed, ok.cornerX, ok.gear], ['crown', 'rgb', 'cloud', true, false, true, 0.25, false]);
+  const bad = sanitizeSettings({ head: 'casco', keyboard: 3, bed: null, thingsAlways: 'si', showToy: 0, cornerX: 4, gear: 1 });
+  assert.deepEqual([bad.head, bad.keyboard, bad.bed, bad.thingsAlways, bad.showToy, bad.cornerX, bad.gear], ['none', 'pastel', 'classic', false, true, 1, true]);
+});
+
+test('sus cosas: por defecto aparecen solas; quien tenía el rincón escondido sigue sin cama ni juguete', () => {
+  assert.deepEqual(thingsShown(sanitizeSettings({ corner: true })), ['bed', 'bowl', 'water', 'toy']);
+  assert.equal(sanitizeSettings({ corner: true }).thingsAlways, false);
+  assert.deepEqual(thingsShown(sanitizeSettings({ corner: false })), ['bowl', 'water']);
+  // Si después la vuelve a poner, manda lo nuevo.
+  assert.deepEqual(thingsShown(sanitizeSettings({ corner: false, showBed: true, showWater: false })), ['bed', 'bowl']);
 });
