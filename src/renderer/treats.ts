@@ -146,8 +146,12 @@ class Treat extends Item {
   rain = false;
   landedAt = 0;
 
-  constructor(x: number, readonly kind: TreatKind, scale: number, parent: HTMLElement, species: Species) {
-    const art = (species === 'cuy' ? CUY_SVG : SVG)[kind];
+  /** Lo que cayó en la caza: qué blanco era. */
+  prey: number | null = null;
+  /** Se agarra entero (el pato no se come: se escapa). */
+  whole = false;
+
+  constructor(x: number, readonly kind: TreatKind, scale: number, parent: HTMLElement, species: Species, art = (species === 'cuy' ? CUY_SVG : SVG)[kind]) {
     super(x, parent, 'treat', art.svg);
     this.w = art.w * scale * 0.95;
     this.h = art.h * scale * 0.95;
@@ -162,7 +166,7 @@ class Treat extends Item {
   progress(p: number, mouthX: number, mouthY: number): void {
     if (p < 0.24) return;
     const grab = Math.min(1, (p - 0.24) / 0.08);
-    const left = p < 0.34 ? 1 : p < 0.43 ? 0.72 : p < 0.52 ? 0.42 : 0;
+    const left = this.whole ? 1 : p < 0.34 ? 1 : p < 0.43 ? 0.72 : p < 0.52 ? 0.42 : 0;
     const fromX = this.x, fromY = this.y + this.h / 2;
     this.bite = { x: fromX + (mouthX - fromX) * grab, y: fromY + (mouthY - fromY) * grab, scale: left };
   }
@@ -231,6 +235,27 @@ export class Treats {
       t.eatTime = 1.05;
     }
     this.list.push(t);
+  }
+
+  /** Un blanco de la caza que llegó al suelo: la mascota lo va a buscar. */
+  spawnPrey(x: number, floorY: number, scale: number, k: number, art: { svg: string; w: number; h: number }): void {
+    const t = new Treat(x, 'sausage', scale, this.parent, this.species, art);
+    t.prey = k;
+    t.whole = this.species === 'dog';
+    t.rain = true;
+    t.eatTime = 1.05;
+    t.y = floorY - t.h - 4;
+    t.vy = 420;
+    this.list.push(t);
+  }
+
+  /** Quedan blancos de la caza por recoger. */
+  get hunted(): boolean {
+    return this.list.some((t) => t instanceof Treat && t.prey !== null);
+  }
+
+  isPrey(target: TreatTarget): boolean {
+    return target instanceof Treat && target.prey !== null;
   }
 
   isRain(target: TreatTarget): boolean {

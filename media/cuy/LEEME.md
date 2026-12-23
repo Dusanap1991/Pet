@@ -20,7 +20,20 @@ PET_DIR=assets/cuy python3 scripts/clips/flows.py
 | `10-paso-a` | Caminar y correr (cada pata se mueve por separado) |
 | `12-colgando` | Cuando lo tomas con el mouse |
 
-## Para hacer otro color
+## Otros colores con estas mismas fotos
+
+Canela, dorado, negro y gris conservan las manchas y cambian el pelo (`COLORS` en
+`scripts/clips/cuy_colores.py`). Comparten siluetas y transiciones con el tricolor: solo se generan
+los videos, en su propia carpeta.
+
+```
+python3 scripts/clips/cuy_colores.py muestra.png     # para mirarlos primero
+CUY_COLOR=negro python3 scripts/clips/cuy_build.py   # → assets/cuy/negro/ (unos 4 minutos)
+```
+
+Si cambian las poses del tricolor, hay que generar de nuevo todos los colores.
+
+## Para hacer uno con otras manchas (o de un solo color)
 
 Genera las mismas 11 poses con otro cuy, adjuntando siempre la imagen base:
 

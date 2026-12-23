@@ -261,3 +261,234 @@ body.demo.dark {
   transition: opacity 0.3s ease;
   opacity: 0;
 }
+
+/* ---- caza de patos / pimentones ---- */
+/* El velo avisa que la pantalla está en juego; y con algo de color, la ventana recibe los clics en todas partes. */
+.hunt,
+.hunt-veil {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(rgb(70 140 200 / 20%), rgb(70 140 200 / 7%) 60%, rgb(80 150 70 / 16%));
+  animation: hunt-in 0.35s ease;
+  cursor: none;
+  overflow: hidden;
+  transition: opacity 0.35s ease;
+}
+
+.hunt {
+  background: none;
+}
+
+.hunt.bye,
+.hunt-veil.bye {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@keyframes hunt-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.hunt-hud {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgb(24 30 38 / 82%);
+  color: #fff;
+  font: 600 14px/1.2 system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.hunt-marks span {
+  font-size: 17px;
+  opacity: 0.35;
+  filter: grayscale(1);
+  transition: opacity 0.2s, filter 0.2s;
+}
+
+.hunt-marks .got {
+  opacity: 1;
+  filter: none;
+}
+
+.hunt-marks .missed {
+  opacity: 0.12;
+}
+
+.hunt-ammo {
+  min-width: 52px;
+  color: #ffcf5c;
+  letter-spacing: 2px;
+}
+
+.hunt-score {
+  min-width: 48px;
+  text-align: right;
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hunt-quit {
+  font-weight: 400;
+  font-size: 12px;
+  opacity: 0.7;
+}
+
+.hunt-banner {
+  position: absolute;
+  top: 32%;
+  left: 50%;
+  translate: -50% -50%;
+  text-align: center;
+  color: #fff;
+  text-shadow: 0 2px 10px rgb(10 20 30 / 75%), 0 0 3px rgb(10 20 30 / 80%);
+  font: 600 18px/1.4 system-ui, sans-serif;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hunt-banner b {
+  display: block;
+  font-size: 44px;
+  line-height: 1.15;
+}
+
+.hunt-banner.on {
+  animation: hunt-banner 2.1s ease both;
+}
+
+@keyframes hunt-banner {
+  0% {
+    opacity: 0;
+    scale: 0.8;
+  }
+  15%,
+  75% {
+    opacity: 1;
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.04;
+  }
+}
+
+.hunt-aim {
+  position: absolute;
+  left: -22px;
+  top: -22px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2.5px solid #fff;
+  box-shadow: 0 0 0 1.5px rgb(20 25 30 / 70%), inset 0 0 0 1.5px rgb(20 25 30 / 70%);
+  background:
+    linear-gradient(#e0342b, #e0342b) center / 2px 100% no-repeat,
+    linear-gradient(#e0342b, #e0342b) center / 100% 2px no-repeat;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+.hunt-target {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 4px rgb(0 0 0 / 28%));
+  will-change: transform;
+}
+
+.hunt-target svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.hunt-target .wing {
+  transform-box: view-box;
+  transform-origin: 58px 54px;
+  animation: hunt-flap var(--flap, 0.26s) ease-in-out infinite alternate;
+}
+
+.hunt-target .wing.far {
+  animation-delay: 0.03s;
+}
+
+.hunt-target.hit .wing {
+  animation: none;
+  transform: scaleY(0.35);
+}
+
+.treat .wing.down {
+  transform-box: view-box;
+  transform-origin: 58px 54px;
+  transform: scaleY(-0.35);
+}
+
+.treat .dizzy {
+  animation: treat-blink 0.7s ease-in-out infinite;
+}
+
+@keyframes hunt-flap {
+  from {
+    transform: scaleY(1);
+  }
+  to {
+    transform: scaleY(-0.6);
+  }
+}
+
+.hunt-ring {
+  position: absolute;
+  width: 56px;
+  height: 56px;
+  margin: -28px;
+  border-radius: 50%;
+  border: 3px solid #fff3c4;
+  pointer-events: none;
+  animation: hunt-ring 0.3s ease-out forwards;
+}
+
+@keyframes hunt-ring {
+  from {
+    scale: 0.3;
+  }
+  to {
+    scale: 1.3;
+    opacity: 0;
+  }
+}
+
+.hunt-bit {
+  position: absolute;
+  width: 14px;
+  height: 6px;
+  border-radius: 90% 10% 90% 10%;
+  pointer-events: none;
+  animation: hunt-bit 1s ease-out forwards;
+}
+
+.hunt-bit.feather {
+  background: linear-gradient(90deg, #fff, #a99c8f);
+}
+
+.hunt-bit.leaf {
+  background: linear-gradient(90deg, #b9e07a, #4c8a28);
+}
+
+@keyframes hunt-bit {
+  to {
+    translate: var(--dx) var(--dy);
+    rotate: var(--r);
+    opacity: 0;
+  }
+}

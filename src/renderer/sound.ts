@@ -91,6 +91,38 @@ export function bark(times = 1, volume = 0.22): void {
   for (let i = 0; i < times; i++) say(a, t0 + i * 0.42, 1 + (Math.random() - 0.5) * 0.12, volume);
 }
 
+// ---------------------------------------------------------------- caza
+
+function tone(type: OscillatorType, from: number, to: number, at: number, len: number, volume: number): void {
+  const a = audio();
+  if (!a) return;
+  const t = a.currentTime + at;
+  const o = a.createOscillator();
+  const g = a.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(from, t);
+  o.frequency.exponentialRampToValueAtTime(to, t + len);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(volume, t + 0.008);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+  o.connect(g).connect(a.destination);
+  o.start(t);
+  o.stop(t + len + 0.02);
+}
+
+/** El tiro: un "pop" corto, como de corcho. */
+export function pop(): void {
+  tone('triangle', 620, 110, 0, 0.12, 0.2);
+}
+
+export function quack(): void {
+  for (const at of [0, 0.16]) tone('sawtooth', 330, 210, at, 0.13, 0.07);
+}
+
+export function jingle(good: boolean): void {
+  (good ? [523, 659, 784, 1047] : [392, 330, 262]).forEach((f, i) => tone('triangle', f, f, i * 0.13, 0.22, 0.12));
+}
+
 // ------------------------------------------------------------ ambiente
 
 let ambientNodes: { stop(): void } | null = null;

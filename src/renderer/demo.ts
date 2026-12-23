@@ -34,6 +34,7 @@ export function setupDemo(emit: (e: PetEvent) => void): void {
   add('Esconder', () => emit({ type: 'hide' }));
   add('Láser', () => emit({ type: 'laser', seconds: 30 }));
   add('Lluvia de premios', () => emit({ type: 'treatRain', seconds: 20 }));
+  add('Caza', () => emit({ type: 'hunt', on: true }));
   add('Siéntate', () => emit({ type: 'command', cmd: 'sit', chance: 1 }));
   add('Me fui (duerme)', () => emit({ type: 'away' }));
   add('Volví', () => emit({ type: 'back', awaySec: 600 }));

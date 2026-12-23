@@ -20,7 +20,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import type { Ambient, PetEvent, PetReport, PetSize } from '../shared/types';
+import type { Ambient, PetEvent, PetReport, PetSize, Species } from '../shared/types';
 import { ActivityTracker } from './activity';
 import { FocusSession } from './focus';
 import { Achievements, type Achievement, type Counter } from './achievements';
@@ -46,7 +46,7 @@ import { isSouthern, outfitFor } from '../shared/season';
 import { TaskNudger, TaskStore } from './tasks';
 import { canAutoRestart, checkForUpdate } from './updater';
 import { WaterReminder } from './water';
-import { BREAK_CHOICES, COATS, CUY_COATS, SPECIES, WATER_CHOICES, WATER_GOALS, loadSettings, sanitizeSettings, saveSettings, type Settings } from './settings';
+import { BREAK_CHOICES, COATS, CUY_COATS, SPECIES, STYLES, WATER_CHOICES, WATER_GOALS, loadSettings, sanitizeSettings, saveSettings, type Settings } from './settings';
 import { dayKey } from './store';
 
 declare const __PET_BUILD__: number;
@@ -260,6 +260,7 @@ function applyVisibility(): void {
     win.showInactive();
     win.setAlwaysOnTop(true, 'screen-saver');
   } else if (!want && win.isVisible()) {
+    if (huntTimer) stopHunt();
     win.hide();
   }
   if (want && held.length > 0) {
@@ -1213,6 +1214,39 @@ function words(): { pet: string; icon: string; cookie: string; bone: string; sau
     : { pet: 'perro', icon: '🐶', cookie: '🍪 Galleta', bone: '🦴 Hueso', sausage: '🌭 Salchicha (su favorita)' };
 }
 
+/** Cambiar de mascota: cada una con sus colores, a un clic. */
+function petMenu(): MenuItemConstructorOptions {
+  const pick = (which: 'mine' | 'friend'): MenuItemConstructorOptions[] => {
+    const mine = which === 'mine';
+    const now = mine ? settings.species : settings.friend ? settings.friendSpecies : null;
+    const colors = <T extends string>(species: Species, list: [T, string][], current: T, patch: (c: T) => Partial<Settings>): MenuItemConstructorOptions[] =>
+      list.map(([id, label]) => ({
+        label,
+        type: 'checkbox' as const,
+        checked: now === species && current === id,
+        click: () => updateSettings({ ...patch(id), ...(mine ? { species } : { friendSpecies: species, friend: true }) }),
+      }));
+    return [
+      { label: `${now === 'dog' ? '✓ ' : ''}🐶 Perro salchicha`, submenu: colors('dog', COATS, mine ? settings.coat : settings.friendCoat, (c) => (mine ? { coat: c } : { friendCoat: c })) },
+      { label: `${now === 'cuy' ? '✓ ' : ''}🐹 Cuy`, submenu: colors('cuy', CUY_COATS, mine ? settings.cuyCoat : settings.friendCuyCoat, (c) => (mine ? { cuyCoat: c } : { friendCuyCoat: c })) },
+    ];
+  };
+  const other: Species = settings.species === 'cuy' ? 'dog' : 'cuy';
+  return {
+    label: '🐾 Cambiar de mascota',
+    submenu: [
+      { label: other === 'cuy' ? 'Cambiar al cuy' : 'Cambiar al perro salchicha', click: () => updateSettings({ species: other }) },
+      { type: 'separator' },
+      ...pick('mine'),
+      { type: 'separator' },
+      { label: 'Estilo', submenu: STYLES.map(([id, label]) => ({ label, type: 'radio' as const, checked: settings.style === id, click: () => updateSettings({ style: id }) })) },
+      { label: `Su amigo (${settings.friend ? settings.friendName : 'no está'})`, submenu: pick('friend') },
+      { type: 'separator' },
+      { label: 'Nombre y más…', click: () => openPanel('settings') },
+    ],
+  };
+}
+
 function visibilityMenu(): MenuItemConstructorOptions[] {
   if (userHidden) {
     const left = hideUntil === null ? '' : ` (vuelve en ${Math.max(1, Math.ceil((hideUntil - Date.now()) / 60_000))} min)`;
@@ -1237,6 +1271,7 @@ function buildMenu(): Menu {
     ...(settings.name ? [{ label: `${words().icon} ${settings.name}`, enabled: false }] : []),
     ...(inMeeting(Date.now()) ? [{ label: '📅 En reunión: avisos en pausa', enabled: false }] : []),
     ...(inDnd(Date.now()) ? [{ label: `🤫 No molestar hasta ${clock(dndUntil!)}`, enabled: false }] : []),
+    petMenu(),
     ...visibilityMenu(),
     { type: 'separator' },
     {
@@ -1270,6 +1305,7 @@ function buildMenu(): Menu {
           ? { label: 'Guardar la pelota', click: () => setBall(false) }
           : { label: '🎾 Pelota', click: () => setBall(true) },
         { label: '🔴 Puntero láser (30 s)', click: () => send({ type: 'laser', seconds: 30 }) },
+        { label: settings.species === 'cuy' ? '🫑 Caza de pimentones (1 min)' : '🦆 Caza de patos (1 min)', click: () => send({ type: 'hunt', on: true }) },
         { label: '🌧️ Lluvia de premios (20 s)', click: () => send({ type: 'treatRain', seconds: 20 }) },
         { type: 'separator' },
         settings.friend
@@ -1371,14 +1407,6 @@ function buildMenu(): Menu {
         checked: settings.size === id,
         click: () => updateSettings({ size: id }),
       })),
-    },
-    {
-      label: 'Mascota',
-      submenu: [
-        ...SPECIES.map(([id, label]) => ({ label, type: 'radio' as const, checked: settings.species === id, click: () => updateSettings({ species: id }) })),
-        { type: 'separator' as const },
-        { label: 'Color y más…', click: () => openPanel('settings') },
-      ],
     },
     ...displayMenu(),
     ...(isMac
@@ -1764,10 +1792,41 @@ function syncAmbient(force = false): void {
   send({ type: 'ambient', kind: want });
 }
 
+// ---------------------------------------------------------------- caza
+
+/** La ventana no toma el foco, así que Esc se escucha como atajo, y solo mientras se juega. */
+let huntTimer: NodeJS.Timeout | null = null;
+
+function setHunting(on: boolean): void {
+  if (huntTimer) clearTimeout(huntTimer);
+  huntTimer = null;
+  globalShortcut.unregister('Escape');
+  if (!on) return;
+  listenEsc();
+  // Por si algo sale mal: a los 3 minutos se suelta igual.
+  huntTimer = setTimeout(stopHunt, 3 * 60_000);
+}
+
+function listenEsc(): void {
+  try {
+    globalShortcut.register('Escape', stopHunt);
+  } catch {
+    // Otra app lo tiene tomado: queda el clic derecho.
+  }
+}
+
+/** Corta la caza (Esc, o la mascota se escondió) y devuelve los clics al escritorio. */
+function stopHunt(): void {
+  send({ type: 'hunt', on: false });
+  setHunting(false);
+  if (win && !win.isDestroyed()) win.setIgnoreMouseEvents(true);
+}
+
 // ---------------------------------------------------------------- atajos
 
 function registerShortcuts(): void {
   globalShortcut.unregisterAll();
+  if (huntTimer) listenEsc();
   shortcutsOk = true;
   if (!settings.shortcuts) return refreshTray();
   const actions: [string, () => void][] = [
@@ -1810,6 +1869,7 @@ function start(): void {
   ipcMain.on('pet:ready', (event) => {
     if (!isFromPet(event)) return;
     rendererReady = true;
+    setHunting(false);
     sendSettings();
     sendMood(true);
     if (ballOut) send({ type: 'ball', out: true });
@@ -1829,6 +1889,10 @@ function start(): void {
   ipcMain.on('pet:set-interactive', (event, on: unknown) => {
     if (!isFromPet(event)) return;
     win?.setIgnoreMouseEvents(on !== true);
+  });
+
+  ipcMain.on('pet:hunting', (event, on: unknown) => {
+    if (isFromPet(event)) setHunting(on === true);
   });
 
   ipcMain.on('pet:dragging', (event, on: unknown) => {

@@ -126,13 +126,14 @@ export const WATER_CHOICES = [30, 45, 60, 90] as const;
 export const MEETING_LEAD_CHOICES = [1, 5, 10, 15] as const;
 export const SPECIES: [Species, string][] = [['dog', 'Perro salchicha'], ['cuy', 'Cuy']];
 export const CUY_COATS: [CuyCoat, string][] = [
-  ['tricolor', 'Tricolor (realista)'],
+  ['tricolor', 'Tricolor'],
   ['canela', 'Canela'],
   ['dorado', 'Dorado'],
-  ['blanco', 'Blanco'],
-  ['negro', 'Negro'],
-  ['gris', 'Gris con faja blanca'],
+  ['negro', 'Negro y blanco'],
+  ['gris', 'Gris'],
+  ['blanco', 'Blanco (ilustrado)'],
 ];
+export const STYLES: [DogStyle, string][] = [['photo', 'Realista'], ['2d', 'Dibujo'], ['3d', '3D']];
 export const MAX_NAME = 24;
 
 /** Acepta cualquier cosa leída del disco y devuelve una configuración válida. */

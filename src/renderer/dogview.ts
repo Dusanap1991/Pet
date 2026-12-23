@@ -51,6 +51,8 @@ export class DogView {
   /** El cuy dibujado (los pelajes que no tienen fotos, o con otro estilo). */
   private cuy: Cuy | null = null;
   private readonly videos: Partial<Record<Species, DogVideo>> = {};
+  /** De qué pelaje son los videos del cuy que están cargados. */
+  private cuyVideo: CuyCoat | null = null;
   private drawnAt = 0;
   /** Dónde va el gorro del perro realista (suavizado: que no tiemble con cada cuadro). */
   private hat: { x: number; y: number; a: number } | null = null;
@@ -140,14 +142,22 @@ export class DogView {
 
   async setStyle(wanted: DogStyle): Promise<void> {
     if (this.gone) return;
-    // Las fotos del cuy son del tricolor: los otros pelajes (y los otros estilos) van dibujados.
-    const drawn = this.kind === 'cuy' && (wanted !== 'photo' || this.cuyCoat !== 'tricolor');
+    // El cuy blanco (y los otros estilos) van dibujados: no hay fotos.
+    const drawn = this.kind === 'cuy' && (wanted !== 'photo' || this.cuyCoat === 'blanco');
     const style = drawn ? '2d' : wanted;
     this.setDrawnCuy(drawn);
     const dog = this.dog;
     this.photo = style === 'photo';
     dog.photo = this.photo;
     if (this.photo) {
+      if (this.kind === 'cuy' && this.cuyVideo !== this.cuyCoat) {
+        // Otro pelaje: se sueltan los videos del anterior.
+        const old = this.videos.cuy;
+        if (old && this.video === old) this.video = null;
+        old?.destroy();
+        this.cuyVideo = this.cuyCoat;
+        this.videos.cuy = new DogVideo('cuy', this.cuyCoat === 'tricolor' ? '' : `${this.cuyCoat}/`);
+      }
       const video = (this.videos[this.kind] ??= new DogVideo(this.kind));
       if (this.kind === 'dog') video.setFilter(VIDEO_FILTER[this.look.coat] ?? '');
       if (this.video !== video) this.video?.setVisible(false);

@@ -102,6 +102,9 @@ Para Windows y macOS.
   sentado o echado) mientras sigas ahí. También puedes pedirle "Mírame" o "Ladea la cabeza".
 - **Lluvia de premios**: durante 20 segundos caen galletas; atrápalas con el perro y
   bate tu récord.
+- **Caza de patos** (o **de pimentones**, si tienes un cuy): 10 blancos en 6 rondas, con
+  tiros contados. El perro corre a buscar los patos que caen y se le escapan volando; el
+  cuy se come los pimentones. Está en Jugar; se sale con Esc o clic derecho, y guarda tu récord.
 - **Calculadora en la nota rápida**: escribe "12*8", "15% de 2300" o "cuánto es 3^4"
   y te responde el resultado.
 - **Cuentas regresivas**: en "Mi día" agregas fechas (vacaciones, cumpleaños…); te
@@ -205,15 +208,15 @@ Otros comandos:
 
 ## Otras mascotas
 
-En el menú **Mascota** (o en Ajustes) puedes cambiar el perro por un **cuy**, y el amigo
-también puede ser perro o cuy. El cuy tiene seis colores, su propia comida (zanahoria,
+Al principio del menú, en **Cambiar de mascota** (o en Ajustes), eliges perro o **cuy**, su
+color y su estilo; también la mascota amiga. El cuy tiene seis colores, su propia comida (zanahoria,
 lechuga y pimentón), chilla en vez de ladrar y salta de alegría ("popcorn"). El resto
 funciona igual: avisos, tareas, órdenes, juegos.
 
-Con el estilo **Realista**, el cuy **tricolor** es de verdad: sus movimientos salen de 11 fotos
-(ver [media/cuy/LEEME.md](media/cuy/LEEME.md)) y usa el mismo motor que el perro. Los otros
-cinco colores son ilustrados (`src/renderer/cuy/`): las partes se pintan pelo a pelo una vez y
-después solo se mueven.
+Con el estilo **Realista**, el cuy es de verdad: sus movimientos salen de 11 fotos (ver
+[media/cuy/LEEME.md](media/cuy/LEEME.md)) y usa el mismo motor que el perro. Tricolor, canela,
+dorado, negro y gris comparten fotos y manchas. El blanco es ilustrado (`src/renderer/cuy/`): las
+partes se pintan pelo a pelo una vez y después solo se mueven.
 
 ## Cómo está hecho
 

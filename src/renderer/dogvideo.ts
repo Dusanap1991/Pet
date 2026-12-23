@@ -227,7 +227,8 @@ export class DogVideo {
 
   private readonly pack: Pack;
 
-  constructor(species: Species) {
+  /** `folder`: subcarpeta con los videos de otro pelaje (mismas poses y siluetas, otro color). */
+  constructor(species: Species, private readonly folder = '') {
     this.pack = PACKS[species];
     this.pack.load();
     for (const name of Object.keys(this.pack.clips) as ClipName[]) {
@@ -247,7 +248,7 @@ export class DogVideo {
     if (this.loaded.has(name)) return;
     const clip = this.pack.clips[name];
     const v = this.videos.get(name)!;
-    v.src = `${this.pack.base}${clip.file}`;
+    v.src = `${this.pack.base}${this.folder}${clip.file}`;
     this.loaded.add(name);
   }
 

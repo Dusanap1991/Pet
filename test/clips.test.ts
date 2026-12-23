@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import cuyManifest from '../assets/cuy/manifest.json';
 import dogManifest from '../assets/dog/manifest.json';
+import { CUY_COATS } from '../src/main/settings';
 import * as dogTables from '../src/renderer/masks';
 import * as cuyTables from '../src/renderer/masks-cuy';
 
@@ -14,6 +15,15 @@ const PETS = [
 
 test('el cuy tiene los mismos videos que el perro', () => {
   assert.deepEqual(Object.keys(cuyManifest.clips).sort(), Object.keys(dogManifest.clips).sort());
+});
+
+test('cada pelaje realista del cuy tiene todos los videos del tricolor', () => {
+  // El blanco va dibujado y el tricolor es la carpeta principal.
+  for (const [coat] of CUY_COATS) {
+    if (coat === 'blanco' || coat === 'tricolor') continue;
+    const files = readdirSync(`assets/cuy/${coat}`).sort();
+    assert.deepEqual(files, Object.values(cuyManifest.clips).map((c) => c.file).sort(), coat);
+  }
 });
 
 for (const { pet, dir, manifest, tables } of PETS) {

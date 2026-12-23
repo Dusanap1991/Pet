@@ -3,6 +3,7 @@ import { Ball } from './ball';
 import type { DogVideo } from './dogvideo';
 import { DogView } from './dogview';
 import { FRIEND_SIZE, Friend } from './friend';
+import { Hunt, preyArt } from './hunt';
 import { TimerPill } from './timer';
 import { DEMO_TASKBAR, setupDemo } from './demo';
 import { type Dog, type DogHooks, type World } from './dog/dog';
@@ -155,8 +156,15 @@ function hooksFor(isFriend: boolean): (v: DogView) => DogHooks {
     eatTreat: (t) => {
       const kind = treats.kindOf(t);
       const fromRain = treats.isRain(t);
+      const prey = treats.isPrey(t);
       treats.remove(t);
-      if (fromRain && rain) {
+      if (prey) {
+        const s = v.dog.scale;
+        if (treats.species === 'dog') hunt?.release(t.x, world.floorY - 60 * s);
+        const h = v.dog.headOffset();
+        v.fx.heart(h.x, h.y - 22 * s, s);
+      }
+      else if (fromRain && rain) {
         rain.score++;
         pop(t.x, world.floorY - 70 * v.dog.scale, `+${rain.score}`);
       }
@@ -308,6 +316,10 @@ function handle(e: PetEvent): void {
       }
       break;
     }
+    case 'hunt':
+      if (e.on) startHunt();
+      else hunt?.stop();
+      break;
     case 'treatRain':
       startTreatRain(e.seconds);
       break;
@@ -453,6 +465,50 @@ function finishTreatRain(): void {
   remind(score > best && best > 0 ? `🏆 ¡Récord! ${caught}` : `¡${caught}!${best ? ` (récord: ${Math.max(best, score)})` : ''}`, 5000);
 }
 
+/** Caza de patos con el perro, de pimentones con el cuy. */
+let hunt: Hunt | null = null;
+/** Mientras se juega, la ventana recibe los clics en toda la pantalla. */
+const hunting = (): boolean => hunt?.active ?? false;
+
+function startHunt(): void {
+  if (hunting()) return;
+  hunt?.clear();
+  const species = mainView.species;
+  treats.species = species;
+  if (routine) stopRoutine(false);
+  endPress();
+  bubble.dismiss();
+  dog.remind(species === 'cuy' ? '¡Pimentones! ¡Yo me los como! 🫑' : '¡Patos! ¡Yo los busco! 🦆', 2200);
+  bridge?.setHunting(true);
+  hunt = new Hunt(stage, {
+    species,
+    scale,
+    sound: soundOn && !dnd,
+    say: (text, ms) => bubble.say(text, ms),
+    landed: (x, k) => treats.spawnPrey(x, world.floorY, scale, k, preyArt(species, k)),
+    over: (r) => {
+      bridge?.setHunting(false);
+      // De inmediato: que el escritorio no quede atrapando clics.
+      interactive = false;
+      bridge?.setInteractive(false);
+      if (!r) return;
+      const key = `pet.huntRecord.${species}`;
+      let best = 0;
+      try {
+        best = Number(localStorage.getItem(key) ?? 0);
+        if (r.score > best) localStorage.setItem(key, String(r.score));
+      } catch {
+        // Sin almacenamiento: no hay récord.
+      }
+      report('play');
+      const what = species === 'cuy' ? (r.hits === 1 ? 'pimentón' : 'pimentones') : r.hits === 1 ? 'pato' : 'patos';
+      const record = best > 0 && r.score > best ? '🏆 ¡Nuevo récord! ' : '';
+      bubble.saidAt = 0;
+      remind(`${record}${r.text}\n${r.hits} ${what} · ${r.score} puntos${best && !record ? `\n(récord: ${best})` : ''}`, 7000);
+    },
+  });
+}
+
 /** Premios al azar para "sorpresa". */
 const TREAT_KINDS: TreatKind[] = ['cookie', 'bone', 'sausage'];
 
@@ -551,6 +607,12 @@ window.addEventListener('pointermove', (e) => {
 
 window.addEventListener('pointerdown', (e) => {
   setCursor(e.clientX, e.clientY);
+  if (hunting()) {
+    e.preventDefault();
+    if (e.button === 2) hunt?.stop();
+    else if (e.button === 0) hunt?.shoot(e.clientX, e.clientY);
+    return;
+  }
   if (e.button === 0 && ball && ball.hitTest(e.clientX, e.clientY)) {
     // La pelota va primero: aunque la tenga el perro en la boca, se la puedes quitar.
     holdingBall = true;
@@ -624,12 +686,12 @@ window.addEventListener('blur', endPress);
 
 /** Decide si la ventana debe atrapar clics: solo cuando el cursor está sobre un perro o la pelota. */
 function updateInteractivity(dt: number): void {
-  const under = world.cursorKnown ? viewAt(world.cursorX, world.cursorY) : null;
+  const under = world.cursorKnown && !hunting() ? viewAt(world.cursorX, world.cursorY) : null;
   const overBall = world.cursorKnown && !!ball && ball.hitTest(world.cursorX, world.cursorY);
   const over = !!under || overBall;
   dog.hovering = under === mainView && !pressing;
   if (friend) friend.dog.hovering = under === friend.view && !pressing;
-  const want = pressing || holdingBall || over;
+  const want = hunting() || pressing || holdingBall || over;
   if (want !== interactive) {
     interactive = want;
     bridge?.setInteractive(want);
@@ -663,7 +725,7 @@ function frame(now: number): void {
   // Con los perros quietos no hace falta dibujar a 60 cuadros por segundo.
   // (Las "z" del sueño flotan despacio: no justifican subir el ritmo.)
   const f = friend?.dog;
-  const busy = treats.active || laserUntil > now || pressing || holdingBall || (ball?.moving ?? false) ||
+  const busy = treats.active || !!hunt || laserUntil > now || pressing || holdingBall || (ball?.moving ?? false) ||
     (fx.active && !dog.sleeping) || (!!friend && friend.view.fx.active && !f!.sleeping);
   const sleeping = dog.sleeping && (!f || f.sleeping);
   const calm = dog.calm && (!f || f.calm);
@@ -676,6 +738,10 @@ function frame(now: number): void {
   if (dragging) pressed.dog.dragTo(world.cursorX, world.cursorY, dt);
   treats.update(dt, world.floorY);
   updateLaser();
+  if (hunt) {
+    hunt.update(dt, world.width, world.floorY, { x: world.cursorX, y: world.cursorY });
+    if (!hunt.busy && !treats.hunted) hunt = null;
+  }
   dog.update(dt, world);
   if (friend) {
     friend.dog.update(dt, world);

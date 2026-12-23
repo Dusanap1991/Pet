@@ -6,6 +6,7 @@ el perro, para que la app lo mueva con el mismo motor.
     python3 scripts/clips/cuy_build.py [clip…]        # → assets/cuy/*.webm, siluetas y manifiesto
     PET_DIR=assets/cuy python3 scripts/clips/transitions.py
     PET_DIR=assets/cuy python3 scripts/clips/flows.py
+    CUY_COLOR=negro python3 scripts/clips/cuy_build.py  # otro pelaje (cuy_colores.py): solo los videos
 
 Entre dos poses, cada parte del cuerpo viaja por una malla (RAFT + ajuste de silueta, ver
 flows.py). Encima van los gestos: respirar, mover la nariz, pestañear, asentir… Caminar y
@@ -22,11 +23,14 @@ import cv2
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import cuy_colores
 import cuy_fotos
 import process
 
 ROOT = cuy_fotos.ROOT
-OUT = os.path.join(ROOT, 'assets', 'cuy')
+# Otro pelaje (ver cuy_colores.py): solo cambian los videos, que quedan en su propia carpeta.
+COLOR = os.environ.get('CUY_COLOR', '')
+OUT = os.path.join(ROOT, 'assets', 'cuy', COLOR)
 CACHE = os.environ.get('CUY_CACHE', '/tmp/cuy-cache')
 W, H = 1344, 912           # lienzo de trabajo
 CX, GROUND = 668, 812      # punto de apoyo
@@ -113,8 +117,28 @@ def offset(pose):
 
 @lru_cache(None)
 def photo(pose):
+    return colored(pose, COLOR) if COLOR else original(pose)
+
+
+def colored(pose, color, im=None):
+    return cuy_colores.tint(original(pose) if im is None else im, color, mark(pose, 'eyes'), mark(pose, 'nose'), mark(pose, 'mouth'), X, Y, GROUND)
+
+
+def placed(pose):
     dx, dy = offset(pose)
-    im = cv2.warpAffine(cut(NAMES[pose]), np.float32([[1, 0, dx], [0, 1, dy]]), (W, H))
+    return cv2.warpAffine(cut(NAMES[pose]), np.float32([[1, 0, dx], [0, 1, dy]]), (W, H))
+
+
+def in_photo(pose):
+    """La foto en sus propias coordenadas (sin mover), con el pelaje que toca."""
+    if not COLOR:
+        return cut(NAMES[pose])
+    dx, dy = offset(pose)
+    return cv2.warpAffine(colored(pose, COLOR, placed(pose)), np.float32([[1, 0, -dx], [0, 1, -dy]]), (W, H))[:756]
+
+
+def original(pose):
+    im = placed(pose)
     if pose in BELLY:
         x0, x1, *ys = BELLY[pose]
         line = np.interp(X[0], np.linspace(x0, x1, len(ys)), ys) + 34 * (sm(14, 0, X[0] - x0) + sm(55, 0, x1 - X[0]))
@@ -359,7 +383,7 @@ class Walker:
     def __init__(self, pose):
         self.pose = pose
         im = np.zeros((H, W, 4), np.float32)
-        im[:756] = cut(NAMES[pose])
+        im[:756] = in_photo(pose)
         self.dx, self.dy = offset(pose)
         if pose == 'paso':
             front = poly([(800, 470), (900, 480), (945, 540), (1035, 590), (1035, 640), (905, 640), (850, 590), (800, 575)], 7) * sm(478, 560, Y)
@@ -756,6 +780,17 @@ def build(name):
     return name, process.export(name, {'crf': 27, 'zoom': ZOOM.get(name, 1)}, FPS, rgb, al, speeds(name), GROUND * K, CX * K, name in LOOPS)
 
 
+def only_videos(done):
+    """Otro pelaje: siluetas, medidas y transiciones son las del tricolor. Se comprueba y se dejan solo los videos."""
+    with open(os.path.join(ROOT, 'assets', 'cuy', 'manifest.json')) as fh:
+        base = json.load(fh)['clips']
+    for name, clip in done.items():
+        if json.loads(json.dumps(clip)) != base[name]:
+            raise SystemExit(f'{COLOR}/{name} no mide lo mismo que el tricolor: vuelve a generar los dos')
+        for ext in ('webp', 'mask.json'):
+            os.remove(os.path.join(OUT, f'{name}.{ext}'))
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     only = [a for a in sys.argv[1:] if a in CLIPS] or ORDER
@@ -763,6 +798,8 @@ def main():
         # Primero los recortes, una vez cada uno.
         pool.map(cut, NAMES.values())
         done = dict(pool.imap_unordered(build, sorted(only, key=lambda n: -frames(n)), chunksize=1))
+    if COLOR:
+        return only_videos(done)
     path = os.path.join(OUT, 'manifest.json')
     clips = {}
     if os.path.exists(path):

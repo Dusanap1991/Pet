@@ -23,6 +23,8 @@ export type PetEvent =
   | { type: 'command'; cmd: DogCommand; chance: number }
   | { type: 'treatRain'; seconds: number }
   | { type: 'hide' }
+  /** Caza de patos (perro) o de pimentones (cuy). */
+  | { type: 'hunt'; on: boolean }
   | { type: 'laser'; seconds: number }
   | { type: 'water' }
   | { type: 'reminder'; text: string }
@@ -54,6 +56,8 @@ export interface PetBridge {
   setInteractive(on: boolean): void;
   /** Avisa que lo están arrastrando, para poder llevarlo a otra pantalla. */
   setDragging(on: boolean): void;
+  /** Empezó o terminó la caza: mientras dura, Esc sirve para salir. */
+  setHunting(on: boolean): void;
   /** Clic derecho sobre el perro: abre su menú. */
   showMenu(): void;
   report(kind: PetReport): void;
