@@ -572,7 +572,9 @@ export class Dog {
     const c = this.hooks.corner();
     const need = 95 * this.scale;
     if (c && spot > c.left - need && spot < c.right + need) spot = clamp(left ? c.right + need : c.left - need, lo, hi);
-    if (this.workHere || Math.abs(this.x - spot) < 90 * this.scale) {
+    // Cerca basta, mientras no quede encima de sus cosas.
+    const over = !!c && this.x > c.left - need * 0.75 && this.x < c.right + need * 0.75 && Math.abs(this.x - spot) > 8 * this.scale;
+    if (this.workHere || (!over && Math.abs(this.x - spot) < 90 * this.scale)) {
       this.enter('work');
       return true;
     }
