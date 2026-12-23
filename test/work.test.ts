@@ -1,5 +1,8 @@
 import { strict as assert } from 'node:assert';
 import { execFile } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
 import { WorkTracker, isWorkApp, parseLine, watchWork } from '../src/main/work';
 
@@ -66,20 +69,27 @@ const real = process.platform === 'win32' || process.platform === 'darwin';
 test('el contador funciona en este equipo', { skip: !real, timeout: 90_000 }, async (t) => {
   let app: string | null = null;
   let keys = 0;
-  const stop = watchWork((a) => (app = a), (n) => (keys += n));
+  const stop = watchWork((a) => { app = a; seen.add(a); }, (n) => (keys += n));
+  // Un documento abierto en el editor del sistema, como si estuvieras escribiendo.
+  const doc = path.join(tmpdir(), 'pet-prueba.txt');
+  writeFileSync(doc, 'hola');
+  if (process.platform === 'win32') execFile('cmd.exe', ['/c', 'start', '', 'notepad.exe', doc], () => {});
+  else execFile('/usr/bin/open', ['-a', 'TextEdit', doc], (e) => e && t.diagnostic(`no se pudo abrir TextEdit: ${e.message}`));
+  const seen = new Set<string>();
   const press = (): void => {
     if (process.platform === 'win32') execFile('powershell.exe', ['-NoProfile', '-Command', "Add-Type -AssemblyName System.Windows.Forms; 1..5 | % { [System.Windows.Forms.SendKeys]::SendWait('{F15}'); Start-Sleep -Milliseconds 200 }"], () => {});
     else execFile('/usr/bin/osascript', ['-e', 'tell application "System Events"\nrepeat 5 times\nkey code 113\ndelay 0.2\nend repeat\nend tell'], (e) => e && t.diagnostic(`no se pudo simular teclas: ${e.message}`));
   };
   try {
     const until = Date.now() + 60_000;
-    for (let i = 0; Date.now() < until && !(app !== null && keys >= 3); i++) {
+    for (let i = 0; Date.now() < until && !([...seen].some(isWorkApp) && keys >= 3); i++) {
       if (i % 8 === 3) press();
       await new Promise((r) => setTimeout(r, 1000));
     }
   } finally {
     stop();
   }
-  t.diagnostic(`programa: ${app}, teclas: ${keys}`);
+  t.diagnostic(`programas: ${[...seen].join(', ')}; teclas: ${keys}`);
+  assert.ok([...seen].some(isWorkApp), `programas vistos: ${[...seen].join(', ')}`);
   assert.ok(keys >= 3, `teclas contadas: ${keys} (programa: ${app})`);
 });
