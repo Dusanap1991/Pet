@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { execFile } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -65,7 +65,8 @@ test('entiende las líneas del contador', () => {
 });
 
 // En un Windows o un Mac de verdad: que el contador parta y cuente.
-const real = process.platform === 'win32' || process.platform === 'darwin';
+// (Solo en GitHub: abre un editor y simula teclas, molestaría en tu equipo.)
+const real = !!process.env.CI && (process.platform === 'win32' || process.platform === 'darwin');
 test('el contador funciona en este equipo', { skip: !real, timeout: 90_000 }, async (t) => {
   let app: string | null = null;
   let keys = 0;
@@ -73,7 +74,8 @@ test('el contador funciona en este equipo', { skip: !real, timeout: 90_000 }, as
   // Un documento abierto en el editor del sistema, como si estuvieras escribiendo.
   const doc = path.join(tmpdir(), 'pet-prueba.txt');
   writeFileSync(doc, 'hola');
-  if (process.platform === 'win32') execFile('cmd.exe', ['/c', 'start', '', 'notepad.exe', doc], () => {});
+  let editor: ChildProcess | null = null;
+  if (process.platform === 'win32') editor = spawn('notepad.exe', [doc], { stdio: 'ignore' });
   else execFile('/usr/bin/open', ['-a', 'TextEdit', doc], (e) => e && t.diagnostic(`no se pudo abrir TextEdit: ${e.message}`));
   const seen = new Set<string>();
   const press = (): void => {
@@ -88,6 +90,8 @@ test('el contador funciona en este equipo', { skip: !real, timeout: 90_000 }, as
     }
   } finally {
     stop();
+    // Solo el que abrió esta prueba.
+    editor?.kill();
   }
   t.diagnostic(`programas: ${[...seen].join(', ')}; teclas: ${keys}`);
   assert.ok([...seen].some(isWorkApp), `programas vistos: ${[...seen].join(', ')}`);
