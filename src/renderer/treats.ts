@@ -104,6 +104,13 @@ const BOWL_SVG = `<svg viewBox="0 0 90 40" xmlns="http://www.w3.org/2000/svg" ar
   <path d="M16 24 C22 31 34 33 42 33" stroke="#fff" stroke-width="2" stroke-linecap="round" fill="none" opacity=".45"/>
 </svg>`;
 
+/** El plato vacío que está siempre en su rincón (con otros nombres de degradado: conviven los dos). */
+export function emptyBowl(): string {
+  return BOWL_SVG
+    .replace(/<g class="food">[\s\S]*?<\/g>\s*<\/g>/, '<ellipse cx="45" cy="16" rx="38" ry="6.6" fill="#59636f"/><ellipse cx="45" cy="17.6" rx="31" ry="4.2" fill="#8d98a4"/>')
+    .replaceAll('bw"', 'ebw"').replaceAll('#bw)', '#ebw)').replaceAll('kb"', 'ekb"');
+}
+
 /** Cuánto llena cada cosa (lo usa el ánimo del perro). */
 export const FOOD_NAME: Record<Species, Record<TreatKind, string>> = {
   dog: { cookie: 'galleta', bone: 'hueso', sausage: 'salchicha' },
@@ -267,6 +274,11 @@ export class Treats {
     const old = this.list.find((t) => t instanceof Bowl) as Bowl | undefined;
     if (old) this.remove(old);
     this.list.push(new Bowl(x, scale, this.parent, this.species));
+  }
+
+  /** Hay un plato servido. */
+  get served(): boolean {
+    return this.list.some((t) => t instanceof Bowl);
   }
 
   /** Esconde un premio en `x`: no se ve hasta que el perro lo encuentra olfateando. */

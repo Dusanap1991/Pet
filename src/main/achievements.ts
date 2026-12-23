@@ -65,6 +65,11 @@ export class Achievements {
     return this.counts[a.counter] ?? 0;
   }
 
+  /** Cuánto lleva un contador en toda la vida. */
+  count(counter: Counter): number {
+    return this.counts[counter] ?? 0;
+  }
+
   /** Suma y devuelve los logros recién desbloqueados. */
   bump(counter: Counter, n = 1): Achievement[] {
     this.counts[counter] = Math.max(0, (this.counts[counter] ?? 0) + n);

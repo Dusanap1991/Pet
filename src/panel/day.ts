@@ -18,6 +18,7 @@ interface DayView {
   waterGoal: number;
   countdowns: { id: string; name: string; date: string; days: number }[];
   together: number;
+  growth: { level: number; into: number; need: number; next: { level: number; labels: string[] } | null };
   training: { points: number; level: number; label: string };
   moodScore: number;
   weekMood: number[];
@@ -117,6 +118,12 @@ function render(v: DayView): void {
     return el('div', { className: 'meter' }, el('span', { textContent: label }), track, el('span', { className: 'muted', textContent: text }));
   };
   $('mood').replaceChildren(meter('Ánimo', v.mood.joy, v.mood.joyLabel), meter('Comida', v.mood.food, v.mood.foodLabel));
+
+  // Nivel y lo próximo que se desbloquea
+  $('growth').replaceChildren(meter(`Nivel ${v.growth.level}`, (100 * v.growth.into) / v.growth.need, `${v.growth.into} de ${v.growth.need}`));
+  $('grow-next').textContent = v.growth.next
+    ? `En el nivel ${v.growth.next.level}: ${v.growth.next.labels.join(' y ')}. Suman las tareas, el agua, los focos, los hábitos y los juegos.`
+    : '¡Ya desbloquearon todo!';
 
   // Días juntos y entrenamiento
   $('together').textContent = [

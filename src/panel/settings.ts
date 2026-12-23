@@ -1,5 +1,7 @@
 import { $, panel } from './panel';
 
+type Thing = 'head' | 'keyboard' | 'bed';
+
 interface PanelSettings {
   name: string;
   sound: boolean;
@@ -30,6 +32,13 @@ interface PanelSettings {
   postureReminders: boolean;
   workMode: string;
   workModes: [string, string][];
+  gear: boolean;
+  corner: boolean;
+  level: number;
+  things: Record<Thing, { id: string; label: string; level: number }[]>;
+  head: string;
+  keyboard: string;
+  bed: string;
   species: string;
   speciesList: [string, string][];
   cuyCoat: string;
@@ -44,7 +53,7 @@ const lead = $<HTMLSelectElement>('meetingLeadMin');
 const status = $<HTMLParagraphElement>('calendar-status');
 const checks = [
   'sound', 'deviceAlerts', 'taskNudges', 'quietInMeetings', 'shortcuts', 'endOfDay', 'weeklySummary', 'lateNight', 'eyeBreaks', 'costumes',
-  'dailyQuote', 'showTimer', 'speak', 'postureReminders',
+  'dailyQuote', 'showTimer', 'speak', 'postureReminders', 'gear', 'corner',
 ] as const;
 const coat = $<HTMLSelectElement>('coat');
 const style = $<HTMLSelectElement>('style');
@@ -77,9 +86,30 @@ function loadSpecies(s: PanelSettings): void {
   for (const el of document.querySelectorAll<HTMLElement>('[data-for]')) el.hidden = el.dataset.for !== s.species;
 }
 
+/** Adorno, teclado y cama: lo que falta desbloquear queda con candado. */
+function loadThings(s: PanelSettings): void {
+  $('level').textContent = `nivel ${s.level}`;
+  for (const key of ['head', 'keyboard', 'bed'] as const) {
+    const el = $<HTMLSelectElement>(key);
+    el.replaceChildren(...s.things[key].map((p) => {
+      const o = new Option(p.level > s.level ? `🔒 ${p.label} (nivel ${p.level})` : p.label, p.id);
+      o.disabled = p.level > s.level;
+      return o;
+    }));
+    el.value = s[key];
+  }
+  $<HTMLButtonElement>('moveCorner').disabled = !s.corner;
+}
+for (const key of ['head', 'keyboard', 'bed'] as const) {
+  const el = $<HTMLSelectElement>(key);
+  el.addEventListener('change', () => void set({ [key]: el.value }));
+}
+$('moveCorner').addEventListener('click', () => void panel().invoke('corner:move'));
+
 async function load(): Promise<void> {
   const s = await panel().invoke<PanelSettings>('settings:get');
   loadSpecies(s);
+  loadThings(s);
   if (document.activeElement !== name) name.value = s.name;
   if (document.activeElement !== url) url.value = s.calendarUrl;
   lead.value = String(s.meetingLeadMin);

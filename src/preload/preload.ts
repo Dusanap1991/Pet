@@ -14,6 +14,9 @@ const bridge: PetBridge = {
   setHunting(on) {
     ipcRenderer.send('pet:hunting', on === true);
   },
+  setCorner(x) {
+    ipcRenderer.send('pet:corner', Number(x));
+  },
   showMenu() {
     ipcRenderer.send('pet:menu');
   },

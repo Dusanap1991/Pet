@@ -1,4 +1,4 @@
-import type { PetEvent } from '../shared/types';
+import type { BedKind, HeadKind, KeyboardKind, PetEvent } from '../shared/types';
 
 /** Alto de la barra de tareas falsa de la vista previa. */
 export const DEMO_TASKBAR = 48;
@@ -51,7 +51,8 @@ export function setupDemo(emit: (e: PetEvent) => void): void {
   add('Triste', () => emit({ type: 'mood', joy: 10, food: 10 }));
   add('Feliz', () => emit({ type: 'mood', joy: 90, food: 90 }));
   add('Tareas', () => emit({ type: 'notice', text: '¡Buen día! Para hoy tienes 2:\n• Enviar informe\n• Llamar a Ana' }));
-  const look = { size: 'm' as const, sound: false, name: '', style: '2d' as '2d' | '3d' | 'photo', speak: false, species: 'dog' as 'dog' | 'cuy', cuyCoat: 'tricolor' as const };
+  const look = { size: 'm' as const, sound: false, name: '', style: '2d' as '2d' | '3d' | 'photo', speak: false, species: 'dog' as 'dog' | 'cuy', cuyCoat: 'tricolor' as const,
+    head: 'none' as HeadKind, keyboard: 'pastel' as KeyboardKind, gear: true, corner: { bed: 'classic' as BedKind, x: 1 } as { bed: BedKind; x: number } | null };
   const styles = ['2d', 'photo', '3d'] as const;
   add('Estilo: dibujo / realista / 3D', () => {
     look.style = styles[(styles.indexOf(look.style) + 1) % styles.length];
@@ -61,6 +62,23 @@ export function setupDemo(emit: (e: PetEvent) => void): void {
     look.species = look.species === 'dog' ? 'cuy' : 'dog';
     emit({ type: 'settings', ...look, coat: 'red', outfit: null });
   });
+  const next = <T>(list: readonly T[], now: T): T => list[(list.indexOf(now) + 1) % list.length];
+  const refresh = (): void => emit({ type: 'settings', ...look, coat: 'red', outfit: null });
+  add('Adorno', () => {
+    look.head = next(['none', 'bow', 'flower', 'cap', 'crown'] as const, look.head);
+    refresh();
+  });
+  add('Teclado', () => {
+    look.keyboard = next(['pastel', 'white', 'black', 'rgb', 'retro'] as const, look.keyboard);
+    refresh();
+  });
+  add('Cama', () => {
+    look.corner = { bed: next(['classic', 'blue', 'cloud', 'royal'] as const, look.corner?.bed ?? 'royal'), x: 1 };
+    refresh();
+  });
+  add('Mover su rincón', () => emit({ type: 'move-corner' }));
+  let call = false;
+  add('Reunión', () => emit({ type: 'meeting', on: (call = !call) }));
   add('Navidad', () => emit({ type: 'settings', ...look, coat: 'red', outfit: 'santa' }));
   add('Halloween', () => emit({ type: 'settings', ...look, coat: 'blacktan', outfit: 'witch' }));
   add('Bufanda', () => emit({ type: 'settings', ...look, coat: 'dapple', outfit: 'scarf' }));

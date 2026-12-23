@@ -757,12 +757,24 @@ export class Dog3D {
     for (const kind of ['santa', 'witch'] as const) {
       const hat = this.hats[kind];
       hat.visible = this.outfit === kind;
-      if (!hat.visible) continue;
       hat.position.copy(headC).add(new Vector3(-2, 11.5, 0));
       hat.rotation.set(0, 0, 0.28 - sa * 0.4);
     }
 
     this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Los ojos y lo alto de la cabeza en el último cuadro, en unidades desde el punto de apoyo (y hacia abajo). */
+  headPoints(): { eyes: [number, number][]; top: [number, number] } {
+    const cam = this.camera;
+    const w = cam.right - cam.left, h = cam.top - cam.bottom;
+    const origin = new Vector3(0, 0, 0).project(cam);
+    const flat = (v: Vector3): [number, number] => {
+      v.project(cam);
+      return [((v.x - origin.x) / 2) * w, (-(v.y - origin.y) / 2) * h];
+    };
+    const hat = this.hats.santa.position;
+    return { eyes: this.eyes.map((g) => flat(g.getWorldPosition(new Vector3()))), top: flat(this.body.localToWorld(hat.clone())) };
   }
 
   dispose(): void {

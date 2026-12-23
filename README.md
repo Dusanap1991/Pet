@@ -109,6 +109,19 @@ Para Windows y macOS.
   a un rincón, saca su teclado y aprieta una tecla cada vez que tú aprietas una. Al
   dejar de escribir lo guarda y sigue con lo suyo. En Ajustes eliges si lo hace solo
   en esos programas, siempre que escribas o nunca; y en el menú, "Ponte a trabajar".
+- **Reacciona a tu ritmo**: si escribes muy rápido, teclea a toda velocidad y le salta
+  una gotita de sudor; si paras después de escribir harto, se estira o celebra contigo.
+  Usa lentes para trabajar, audífonos durante las reuniones de tu calendario (se queda
+  sentada de frente, tranquila) y gorro de dormir de noche. Se puede apagar en Ajustes.
+- **Su propio rincón**: una cama, su plato y un juguete en una orilla de la pantalla. Va
+  a dormir a su cama, come en su plato y de vez en cuando juega con su juguete. No
+  atrapa clics: puedes seguir usando lo que hay detrás. Con "Sus cosas → Mover su
+  rincón" lo llevas adonde quieras, o lo escondes.
+- **Crece contigo**: gana puntos con tus tareas, vasos de agua, focos, hábitos,
+  estiramientos y juegos (con tope diario). Al subir de nivel desbloquea adornos (moño,
+  flor, gorra y corona), teclados (con luces y retro) y camas (azul, nube y real). Los
+  teclados pastel, blanco y negro están desde el principio. Se elige en el menú "Sus
+  cosas" o en Ajustes, y en "Mi día" ves cuánto falta para el próximo nivel.
 - **Calculadora en la nota rápida**: escribe "12*8", "15% de 2300" o "cuánto es 3^4"
   y te responde el resultado.
 - **Cuentas regresivas**: en "Mi día" agregas fechas (vacaciones, cumpleaños…); te

@@ -27,6 +27,7 @@ import { Achievements, type Achievement, type Counter } from './achievements';
 import { MeetingAlerts, currentMeeting, normalizeCalendarUrl, parseCalendar, type Meeting } from './calendar';
 import { DeviceMonitor, type DeviceAlert } from './device';
 import { cleanPaths, moveFiles } from './files';
+import { BEDS, Growth, HEADS, KEYBOARDS, hasPrize, type Prize } from './growth';
 import { HabitStore } from './habits';
 import { WORK_MODES, WorkTracker, watchWork } from './work';
 import { isFullscreen, watchWindows, type WindowRect } from './fullscreen';
@@ -123,6 +124,7 @@ type PanelKind = 'day' | 'settings' | 'quick' | 'notes';
 
 const pomodoro = new Pomodoro();
 let achievements: Achievements;
+let growth: Growth;
 let eyes: WaterReminder;
 const endOfDay = new DailyTrigger(180, WEEKDAYS);
 const weekly = new DailyTrigger(300, FRIDAY);
@@ -131,6 +133,7 @@ const morningWeather = new DailyTrigger(360);
 /** Avisos que llegaron durante una reunión; se entregan juntos al terminar. */
 let meetingHeld: string[] = [];
 let wasInMeeting = false;
+let callSent = false;
 let earlyCountedDay = '';
 let shortcutsOk = true;
 let habits: HabitStore;
@@ -560,6 +563,7 @@ function dayView(): unknown {
     achievements: achievements.list(),
     countdowns: countdowns.list(now).map((c) => ({ id: c.id, name: c.name, date: c.date, days: daysUntil(c.date, now) })),
     together: settings.firstDay ? together(settings.firstDay, now).days : 0,
+    growth: growth.view(),
     training: { points: settings.trainingPoints, ...trainingLevel(settings.trainingPoints) },
     waterGoal: settings.waterGoal,
     moodScore: stats.today(now).moodScore,
@@ -700,6 +704,13 @@ function registerPanelHandlers(): void {
     speak: settings.speak,
     postureReminders: settings.postureReminders,
     workMode: settings.workMode,
+    gear: settings.gear,
+    corner: settings.corner,
+    level: growth.level,
+    things: { head: HEADS, keyboard: KEYBOARDS, bed: BEDS },
+    head: settings.head,
+    keyboard: settings.keyboard,
+    bed: settings.bed,
     workModes: WORK_MODES,
     species: settings.species,
     speciesList: SPECIES,
@@ -711,9 +722,13 @@ function registerPanelHandlers(): void {
     const allowed = [
       'name', 'sound', 'calendarUrl', 'meetingLeadMin', 'dropFolder', 'deviceAlerts', 'taskNudges', 'quietInMeetings',
       'shortcuts', 'endOfDay', 'endOfDayTime', 'weeklySummary', 'lateNight', 'eyeBreaks', 'weatherCity', 'costumes', 'coat', 'style', 'waterGoal', 'dailyQuote', 'showTimer', 'speak', 'postureReminders', 'workMode',
-      'species', 'cuyCoat',
+      'species', 'cuyCoat', 'gear', 'corner', 'head', 'keyboard', 'bed',
     ];
     const picked = Object.fromEntries(Object.entries(patch).filter(([k]) => allowed.includes(k)));
+    // Lo que todavía no se desbloquea no se puede poner.
+    for (const [key, list] of [['head', HEADS], ['keyboard', KEYBOARDS], ['bed', BEDS]] as const) {
+      if (key in picked && !hasPrize(list, String(picked[key]), growth.level)) delete picked[key];
+    }
     const next = sanitizeSettings({ ...settings, ...picked });
     const renamed = next.name !== settings.name;
     const calendarChanged = next.calendarUrl !== settings.calendarUrl;
@@ -730,6 +745,12 @@ function registerPanelHandlers(): void {
       calendarFetchedAt = 0;
       void refreshCalendar();
     }
+    return true;
+  });
+  handle('corner:move', ['settings'], () => {
+    if (!settings.corner) return false;
+    showPet();
+    send({ type: 'move-corner' });
     return true;
   });
   handle('calendar:test', ['settings'], async (raw) => {
@@ -1009,7 +1030,7 @@ function trayImage(): Electron.NativeImage {
 function updateSettings(patch: Partial<Settings>): void {
   settings = { ...settings, ...patch };
   saveSettings(settingsFile, settings);
-  if (['size', 'sound', 'name', 'coat', 'costumes', 'weatherPlace', 'style', 'speak', 'species', 'cuyCoat'].some((k) => k in patch)) sendSettings();
+  if (['size', 'sound', 'name', 'coat', 'costumes', 'weatherPlace', 'style', 'speak', 'species', 'cuyCoat', 'head', 'keyboard', 'gear', 'bed', 'corner', 'cornerX'].some((k) => k in patch)) sendSettings();
   for (const w of Object.values(panels)) if (w && !w.isDestroyed()) w.webContents.send('settings:changed');
   refreshTray();
 }
@@ -1020,6 +1041,7 @@ function sendSettings(): void {
   send({
     type: 'settings', size: settings.size, sound: settings.sound, name: settings.name, coat: settings.coat, outfit, style: settings.style, speak: settings.speak,
     species: settings.species, cuyCoat: settings.cuyCoat,
+    head: settings.head, keyboard: settings.keyboard, gear: settings.gear, corner: settings.corner ? { bed: settings.bed, x: settings.cornerX } : null,
   });
 }
 
@@ -1134,6 +1156,43 @@ function syncTimer(): void {
 
 function bump(counter: Counter, n = 1): void {
   celebrate(achievements.bump(counter, n));
+  const up = growth.add(counter, n, Date.now());
+  if (!up) return;
+  const prizes = up.prizes.length ? `\nDesbloqueaste: ${up.prizes.join(', ')} (menú → Sus cosas)` : '';
+  gentle(`🎉 ¡Subimos al nivel ${up.level}!${prizes}`);
+  dayChanged();
+  if (panels.settings && !panels.settings.isDestroyed()) panels.settings.webContents.send('settings:changed');
+  refreshTray();
+}
+
+/** Lo que tiene: cama, teclado y adorno. Lo que falta desbloquear se ve con candado. */
+function thingsMenu(): MenuItemConstructorOptions {
+  const { level, into, need } = growth.view();
+  const pick = <T extends string>(label: string, list: Prize<T>[], current: T, patch: (id: T) => Partial<Settings>): MenuItemConstructorOptions => ({
+    label,
+    submenu: list.map((p) => ({
+      label: p.level > level ? `🔒 ${p.label} (nivel ${p.level})` : p.label,
+      type: 'radio' as const,
+      checked: current === p.id,
+      enabled: p.level <= level,
+      click: () => updateSettings(patch(p.id)),
+    })),
+  });
+  return {
+    label: `🎁 Sus cosas (nivel ${level})`,
+    submenu: [
+      { label: `Nivel ${level}: ${into} de ${need} puntos`, enabled: false },
+      { type: 'separator' },
+      pick('Adorno', HEADS, settings.head, (head) => ({ head })),
+      pick('Teclado', KEYBOARDS, settings.keyboard, (keyboard) => ({ keyboard })),
+      pick('Cama', BEDS, settings.bed, (bed) => ({ bed })),
+      { type: 'separator' },
+      { label: 'Mostrar su rincón', type: 'checkbox', checked: settings.corner, click: (item) => updateSettings({ corner: item.checked }) },
+      { label: 'Mover su rincón…', enabled: settings.corner && !!win?.isVisible(), click: () => send({ type: 'move-corner' }) },
+      { type: 'separator' },
+      { label: 'Lentes, audífonos y gorro de dormir', type: 'checkbox', checked: settings.gear, click: (item) => updateSettings({ gear: item.checked }) },
+    ],
+  };
 }
 
 function celebrate(fresh: Achievement[]): void {
@@ -1268,6 +1327,7 @@ function buildMenu(): Menu {
     ...(inMeeting(Date.now()) ? [{ label: '📅 En reunión: avisos en pausa', enabled: false }] : []),
     ...(inDnd(Date.now()) ? [{ label: `🤫 No molestar hasta ${clock(dndUntil!)}`, enabled: false }] : []),
     petMenu(),
+    thingsMenu(),
     ...visibilityMenu(),
     { type: 'separator' },
     {
@@ -1631,7 +1691,12 @@ function tickDay(now: number, shown: boolean): void {
     send({ type: 'dnd', on: false });
     refreshTray();
   }
-  const meetingNow = inMeeting(now) || dndNow;
+  const onCall = inMeeting(now);
+  if (onCall !== callSent) {
+    callSent = onCall;
+    send({ type: 'meeting', on: onCall });
+  }
+  const meetingNow = onCall || dndNow;
   if (meetingNow !== wasInMeeting) {
     wasInMeeting = meetingNow;
     refreshTray();
@@ -1700,6 +1765,7 @@ function tickDay(now: number, shown: boolean): void {
     celebrate(achievements.update({ streak: stats.streak(now), named: !!settings.name }));
     stats.save();
     mood.save();
+    growth.save();
     dayChanged();
   }
 }
@@ -1886,6 +1952,7 @@ function start(): void {
   tasks = new TaskStore(path.join(app.getPath('userData'), 'tasks.json'));
   mood = new Mood(path.join(app.getPath('userData'), 'mood.json'));
   achievements = new Achievements(path.join(app.getPath('userData'), 'achievements.json'));
+  growth = new Growth(path.join(app.getPath('userData'), 'growth.json'), (c) => achievements.count(c));
   habits = new HabitStore(path.join(app.getPath('userData'), 'habits.json'));
   countdowns = new CountdownStore(path.join(app.getPath('userData'), 'countdowns.json'));
   posture = new WaterReminder(Date.now(), 40);
@@ -1907,6 +1974,7 @@ function start(): void {
     lastTimerKey = '';
     syncTimer();
     if (inDnd(Date.now())) send({ type: 'dnd', on: true });
+    if (inMeeting(Date.now())) send({ type: 'meeting', on: true });
     if (tracker.isAway) send({ type: 'away' });
     if (focus.active) send({ type: 'focus-start', minutes: focus.minutes });
     if (pomodoro.inFocus) send({ type: 'focus-start', minutes: pomodoro.remainingMin(Date.now()) });
@@ -1919,6 +1987,10 @@ function start(): void {
   ipcMain.on('pet:set-interactive', (event, on: unknown) => {
     if (!isFromPet(event)) return;
     win?.setIgnoreMouseEvents(on !== true);
+  });
+
+  ipcMain.on('pet:corner', (event, x: unknown) => {
+    if (isFromPet(event) && typeof x === 'number' && x >= 0 && x <= 1) updateSettings({ cornerX: x });
   });
 
   ipcMain.on('pet:hunting', (event, on: unknown) => {
@@ -1981,6 +2053,7 @@ function start(): void {
   app.on('before-quit', () => {
     stats.save();
     mood.save();
+    growth.save();
   });
   void refreshCalendar();
 

@@ -6,6 +6,10 @@ export type Coat = 'red' | 'blacktan' | 'chocolate' | 'cream' | 'dapple';
 export type Species = 'dog' | 'cuy';
 export type CuyCoat = 'tricolor' | 'canela' | 'dorado' | 'blanco' | 'negro' | 'gris';
 export type Outfit = 'santa' | 'witch' | 'scarf' | null;
+/** Lo que lleva en la cabeza, su teclado y su cama (se desbloquean subiendo de nivel). */
+export type HeadKind = 'none' | 'bow' | 'flower' | 'cap' | 'crown';
+export type KeyboardKind = 'pastel' | 'white' | 'black' | 'rgb' | 'retro';
+export type BedKind = 'classic' | 'blue' | 'cloud' | 'royal';
 export type DogStyle = '2d' | '3d' | 'photo';
 export type DogCommand = 'sit' | 'lie' | 'spin' | 'bark' | 'stay' | 'shake' | 'yawn' | 'bow' | 'sleep' | 'look' | 'tilt';
 export type Ambient = 'off' | 'rain' | 'waves' | 'brown';
@@ -37,7 +41,16 @@ export type PetEvent =
       type: 'settings'; size: PetSize; sound: boolean; name: string; coat: Coat; outfit: Outfit; style: DogStyle; speak: boolean;
       /** Tu mascota, y de qué color si es un cuy. */
       species: Species; cuyCoat: CuyCoat;
+      head: HeadKind; keyboard: KeyboardKind;
+      /** Lentes al trabajar, audífonos en reuniones y gorro de dormir. */
+      gear: boolean;
+      /** Su rincón: qué cama y dónde (0 = izquierda, 1 = derecha), o null si no se muestra. */
+      corner: { bed: BedKind; x: number } | null;
     }
+  /** Para mover su rincón arrastrándolo. */
+  | { type: 'move-corner' }
+  /** Empezó o terminó una reunión del calendario. */
+  | { type: 'meeting'; on: boolean }
   | { type: 'eyes' }
   | { type: 'stretch' }
   | { type: 'ambient'; kind: Ambient }
@@ -60,6 +73,8 @@ export interface PetBridge {
   setDragging(on: boolean): void;
   /** Empezó o terminó la caza: mientras dura, Esc sirve para salir. */
   setHunting(on: boolean): void;
+  /** Dejaste su rincón en otro lugar (0 a 1). */
+  setCorner(x: number): void;
   /** Clic derecho sobre el perro: abre su menú. */
   showMenu(): void;
   report(kind: PetReport): void;

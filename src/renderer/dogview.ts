@@ -2,7 +2,7 @@
  * La mascota en pantalla (siempre una sola): su comportamiento (Dog) y cómo se ve (dibujo, 3D o
  * video), con sus efectos (corazones, "z", migas) y su globo de texto.
  */
-import type { Coat, CuyCoat, DogStyle, Outfit, Species } from '../shared/types';
+import type { Coat, CuyCoat, DogStyle, HeadKind, Outfit, Species } from '../shared/types';
 import { Bubble } from './bubble';
 import { Dog, type DogHooks, type World } from './dog/dog';
 import type { Dog3D } from './dog3d/dog3d';
@@ -10,7 +10,8 @@ import { Desk, drawnDesk, type DeskPlan } from './desk';
 import { DogVideo } from './dogvideo';
 import { Cuy } from './cuy/cuy';
 import { Fx } from './fx';
-import { drawHat } from './hats';
+import { Wardrobe, type FrontHead, type HatKind, type SideHead } from './gear';
+import { BED_LIFT } from './corner';
 
 // Caja del lienzo en unidades del perro; el origen es su punto de apoyo en el suelo.
 const BOX_W = 330;
@@ -40,6 +41,18 @@ const DRAWN_PAW: Record<Coat, [string, string]> = {
 };
 const CUY_PAW: [string, string] = ['#f3c4bd', '#a86f68'];
 
+/** Cabezas dibujadas: el perro 2D y el cuy (en sus unidades). */
+const DOG_FRONT: FrontHead = { gap: 19, top: -15, hat: 28, half: 22, earY: -2 };
+const DOG_SIDE: SideHead = { eye: [6, 11], ear: [-7, 14], hat: 28 };
+const CUY_FRONT: FrontHead = { gap: 22.8, top: -12, hat: 24, half: 18, earY: -4 };
+const CUY_SIDE: SideHead = { eye: [5.1, 10.4], ear: [-9.5, 6], hat: 21 };
+/** De frente en el video y en 3D, como parte de la distancia entre los ojos. */
+const HEAD_RATIO = {
+  dog: { top: -0.55, half: 0.96, earY: 0.05 },
+  cuy: { top: -0.9, half: 0.86, earY: -0.32 },
+  '3d': { top: -0.9, half: 0.88, earY: 0.1 },
+} as const;
+
 export class DogView {
   readonly dog: Dog;
   readonly fx = new Fx();
@@ -53,6 +66,11 @@ export class DogView {
   private want3d = false;
   private loading3d = false;
   private look: { coat: Coat; outfit: Outfit } = { coat: 'red', outfit: null };
+  /** Lo que eligió ponerse, y si usa lentes, audífonos y gorro de dormir. */
+  private gear: { head: HeadKind; on: boolean } = { head: 'none', on: true };
+  readonly wardrobe = new Wardrobe();
+  /** Los disfraces de temporada que ya trae cada dibujo: se le sacan si lleva otra cosa. */
+  private native: Outfit | undefined;
   private scale: number;
   private dpr = 1;
   private kind: Species = 'dog';
@@ -67,6 +85,8 @@ export class DogView {
   readonly desk = new Desk();
   /** Dónde va el gorro del perro realista (suavizado: que no tiemble con cada cuadro). */
   private hat: { x: number; y: number; a: number } | null = null;
+  /** Los ojos en el último cuadro de frente. */
+  private face: { x: number; y: number }[] | null = null;
 
   constructor(private readonly stage: HTMLElement, canvas: HTMLCanvasElement, scale: number, hooks: (view: DogView) => DogHooks) {
     this.canvas = canvas;
@@ -93,7 +113,7 @@ export class DogView {
     if (on) {
       this.cuy ??= new Cuy();
       this.cuy.setCoat(this.cuyCoat);
-      this.cuy.outfit = this.look.outfit;
+      this.cuy.wear = (ctx, front) => (front ? this.wardrobe.front(ctx, CUY_FRONT) : this.wardrobe.side(ctx, CUY_SIDE));
     } else if (this.cuy) {
       this.cuy = null;
       dog.headHint = null;
@@ -135,10 +155,30 @@ export class DogView {
 
   setLook(coat: Coat, outfit: Outfit): void {
     this.look = { coat, outfit };
-    if (this.cuy) this.cuy.outfit = outfit;
-    this.dog.setLook(coat, outfit);
-    this.dog3d?.setLook(coat, outfit);
+    this.native = undefined;
     this.videos.dog?.setFilter(VIDEO_FILTER[coat] ?? '');
+  }
+
+  setGear(head: HeadKind, on: boolean): void {
+    this.gear = { head, on };
+  }
+
+  /** Qué se pone ahora: audífonos en una reunión, gorro de dormir de noche, su adorno o el disfraz de temporada. */
+  private dress(dt: number): void {
+    const { dog, look, gear } = this;
+    const resting = dog.sleeping || (dog.bedIn > 0.5 && dog.stateName === 'lie');
+    const cap = gear.on && dog.night && resting;
+    const own: HatKind = cap ? 'nightcap' : gear.head !== 'none' ? gear.head : null;
+    const phones = gear.on && dog.inCall;
+    const drawnDog = !this.photo && !this.cuy;
+    // El perro 2D y el 3D traen su propio gorro de temporada, con su estilo.
+    const native: Outfit = look.outfit === 'scarf' || (drawnDog && !own && !phones) ? look.outfit : null;
+    if (native !== this.native) {
+      this.native = native;
+      dog.setLook(look.coat, native);
+      this.dog3d?.setLook(look.coat, native);
+    }
+    this.wardrobe.update(dt, { hat: own ?? (drawnDog || look.outfit === 'scarf' ? null : look.outfit), glasses: gear.on && dog.atDesk, phones });
   }
 
   async setStyle(wanted: DogStyle): Promise<void> {
@@ -149,6 +189,7 @@ export class DogView {
     const dog = this.dog;
     this.photo = style === 'photo';
     dog.photo = this.photo;
+    dog.wear = this.photo || style === '3d' ? null : (ctx, front) => (front ? this.wardrobe.front(ctx, DOG_FRONT) : this.wardrobe.side(ctx, DOG_SIDE));
     if (this.photo) {
       if (this.kind === 'cuy' && this.cuyVideo !== this.cuyCoat) {
         // Otro pelaje: se sueltan los videos del anterior.
@@ -189,7 +230,7 @@ export class DogView {
       this.stage.insertBefore(c, this.canvas);
       this.canvas3d = c;
       this.dog3d = new Dog3D(c);
-      this.dog3d.setLook(this.look.coat, this.look.outfit);
+      this.native = undefined;
       this.size();
       dog.style3d = this.want3d;
       if (!this.want3d) c.style.display = 'none';
@@ -211,10 +252,13 @@ export class DogView {
     const live = this.photo && this.video ? this.video : null;
     const plan = live ? live.deskPlan : drawnDesk(this.cuy ? 26 * dog.facing : 0);
     const deskScale = live ? live.deskScale(scale) : scale;
-    this.desk.update(Math.min(0.05, this.drawnAt ? (now - this.drawnAt) / 1000 : 0.016), dog.atDesk && (!live || live.atFront), plan);
+    const step = Math.min(0.05, this.drawnAt ? (now - this.drawnAt) / 1000 : 0.016);
+    this.dress(step);
+    this.desk.update(step, dog.atDesk && (!live || live.atFront), plan);
     // Con el teclado delante, la mascota queda un poco más arriba (más atrás).
     const rise = dog.dragging ? 0 : (plan.back + plan.depth + plan.thick) * deskScale * this.desk.show;
-    const y = dog.y - rise;
+    // Y en su cama, sobre el cojín.
+    const y = dog.y - rise - BED_LIFT * scale * dog.bedIn;
     if (live) {
       live.update(dog.videoView(), dog.x, y, scale);
       // Sin un cuadro nuevo listo se deja lo que había: el perro nunca desaparece.
@@ -234,11 +278,13 @@ export class DogView {
       if (this.desk.show < 0.5) this.drawVideoShadow(live, world);
       live.draw(ctx, dog.x, y, this.desk);
       const lm = live.landmarks();
-      if (lm && this.look.outfit) {
+      const eyes = live.eyes();
+      if (lm) {
         const f = dog.facing;
         // La inclinación sale de la línea entre lo alto de la cabeza y la nariz.
         const a = Math.max(-0.5, Math.min(0.9, Math.atan2(lm.nose.y - lm.head.y, Math.abs(lm.nose.x - lm.head.x) + 1) - 0.62));
-        const at = { x: lm.head.x - dog.x, y: lm.head.y - y, a: Math.abs(lm.nose.x - lm.head.x) < 12 * scale ? 0 : a * Math.sign(lm.nose.x - lm.head.x || f) };
+        const tilt = eyes ? Math.atan2(eyes[1].y - eyes[0].y, eyes[1].x - eyes[0].x) : Math.abs(lm.nose.x - lm.head.x) < 12 * scale ? 0 : a * Math.sign(lm.nose.x - lm.head.x || f);
+        const at = { x: eyes ? (eyes[0].x + eyes[1].x) / 2 - dog.x : lm.head.x - dog.x, y: lm.head.y - y, a: tilt };
         // En el aire se mueve rápido: el gorro lo sigue de cerca.
         const follow = dog.dragging || dog.stateName === 'fall' ? 0.8 : 0.3;
         const near = this.hat && Math.hypot(at.x - this.hat.x, at.y - this.hat.y) < 26 * scale;
@@ -246,9 +292,12 @@ export class DogView {
         ctx.save();
         ctx.translate(this.hat.x, this.hat.y + 3.2 * scale);
         ctx.rotate(this.hat.a);
-        ctx.scale(lm.nose.x < lm.head.x ? -1 : 1, 1);
-        drawHat(ctx, this.look.outfit, 25 * scale);
+        ctx.scale(!eyes && lm.nose.x < lm.head.x ? -1 : 1, 1);
+        this.wardrobe.hat(ctx, 25 * scale, 3.4 * scale);
         ctx.restore();
+        if (eyes) this.face = eyes.map((e) => ({ x: e.x - dog.x, y: e.y - y - this.desk.bob * deskScale }));
+        else if (!this.wardrobe.changing) this.face = null;
+        if (this.face) this.drawFace(this.face, HEAD_RATIO[this.kind]);
       }
       if (lm) {
         // Globos y corazones sobre la cabeza real; la pelota y las migas, en la boca real.
@@ -258,6 +307,16 @@ export class DogView {
     } else if (this.dog3d && dog.style3d && this.canvas3d) {
       this.canvas3d.style.transform = boxTransform;
       this.dog3d.render(dog.view3d());
+      const h = this.dog3d.headPoints();
+      const px = ([x, yy]: [number, number]): { x: number; y: number } => ({ x: x * scale, y: yy * scale });
+      const face = h.eyes.map(px).sort((a, b) => a.x - b.x);
+      if (Math.abs(face[1].x - face[0].x) > 9 * scale) this.drawFace(face, HEAD_RATIO['3d']);
+      const top = px(h.top);
+      ctx.save();
+      ctx.translate(top.x, top.y);
+      ctx.scale(dog.facing, 1);
+      this.wardrobe.hat(ctx, 27 * scale, 2 * scale);
+      ctx.restore();
     } else {
       dog.draw(ctx);
     }
@@ -266,6 +325,18 @@ export class DogView {
     this.fx.draw(ctx);
     const head = dog.headOffset();
     this.bubble.update(now, dog.x + head.x, y + head.y - 22 * scale, world.width);
+  }
+
+  /** Lentes y audífonos sobre los ojos de verdad. */
+  private drawFace(eyes: { x: number; y: number }[], r: { top: number; half: number; earY: number }): void {
+    const { ctx } = this;
+    const [a, b] = eyes;
+    const gap = Math.hypot(b.x - a.x, b.y - a.y);
+    ctx.save();
+    ctx.translate((a.x + b.x) / 2, (a.y + b.y) / 2);
+    ctx.rotate(Math.atan2(b.y - a.y, b.x - a.x));
+    this.wardrobe.front(ctx, { gap, top: r.top * gap, half: r.half * gap, earY: r.earY * gap, hat: 0 }, false);
+    ctx.restore();
   }
 
   /** El teclado tapa los pies; las patas delanteras van encima, sobre las teclas. */

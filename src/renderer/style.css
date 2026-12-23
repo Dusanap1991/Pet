@@ -490,3 +490,57 @@ body.demo.dark {
     opacity: 0;
   }
 }
+
+/* ---- su rincón ---- */
+.corner,
+.corner-thing {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+
+.corner {
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+
+.corner.on {
+  opacity: 1;
+}
+
+.corner-thing {
+  line-height: 0;
+}
+
+.corner-thing.rim {
+  opacity: 0;
+}
+
+.corner-thing svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* Al moverlo: un velo apenas visible, para que la ventana reciba el clic donde sea. */
+.move-veil {
+  position: absolute;
+  inset: 0;
+  background: rgb(40 60 90 / 14%);
+  cursor: grabbing;
+}
+
+.move-veil::after {
+  content: "Mueve el mouse y haz clic para dejar sus cosas ahí (clic derecho: cancelar)";
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: rgb(24 30 38 / 85%);
+  color: #fff;
+  font: 600 14px/1.2 system-ui, sans-serif;
+  white-space: nowrap;
+}

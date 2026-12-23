@@ -92,3 +92,9 @@ kbd {
   font: 600 12px/1.5 system-ui, sans-serif;
   text-align: center;
 }
+
+.level {
+  margin-left: 6px;
+  font-weight: 600;
+  color: var(--accent);
+}

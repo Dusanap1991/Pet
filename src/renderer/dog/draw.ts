@@ -57,6 +57,8 @@ export interface DrawExtras {
   /** Igual que `wag` pero con retardo, para que la punta llegue después. */
   wagLag: number;
   outfit?: OutfitKind;
+  /** Dibuja lo que lleva puesto. De lado, el origen es donde va el gorro; de frente, entre los ojos. */
+  wear?: (ctx: CanvasRenderingContext2D, front: boolean) => void;
 }
 
 interface Part {
@@ -352,10 +354,18 @@ export function drawDog(ctx: Ctx, p: Pose, ex: DrawExtras, pal: Palette = DACHSH
   if (ex.outfit === 'santa' || ex.outfit === 'witch') {
     drawHat(ctx, ex.outfit, p.headX - 1, p.headY - 13.5, -0.28, O);
   }
+  if (ex.wear) {
+    ctx.save();
+    ctx.translate(p.headX - 1, p.headY - 13.5);
+    ctx.rotate(-0.28);
+    ex.wear(ctx, false);
+    ctx.restore();
+  }
 }
 
 export interface FrontView {
   outfit?: OutfitKind;
+  wear?: DrawExtras['wear'];
   /** Tiempo en segundos: mueve patas y cola. */
   t: number;
   eyeOpen: number;
@@ -498,6 +508,12 @@ export function drawDogFront(ctx: Ctx, v: FrontView, pal: Palette = DACHSHUND): 
       ctx.fillStyle = '#fff';
       ctx.fill();
     }
+  }
+  if (v.wear) {
+    ctx.save();
+    ctx.translate(0, 26);
+    v.wear(ctx, true);
+    ctx.restore();
   }
 }
 

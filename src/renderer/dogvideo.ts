@@ -7,6 +7,8 @@
  * Los videos salen de scripts/clips/process.py (ver media/clips/LEEME.md).
  */
 import dogManifest from '../../assets/dog/manifest.json';
+import dogEyes from '../../assets/dog/ojos.json';
+import cuyEyes from '../../assets/cuy/ojos.json';
 import cuyManifest from '../../assets/cuy/manifest.json';
 import type { Species } from '../shared/types';
 import type { DogState } from './dog/dog';
@@ -91,6 +93,9 @@ const PACKS: Record<Species, Pack> = {
   dog: new Pack('../assets/dog/', dogManifest.clips, dogManifest.dogLengthPx, () => import('./masks')),
   cuy: new Pack('../assets/cuy/', cuyManifest.clips, cuyManifest.dogLengthPx, () => import('./masks-cuy')),
 };
+
+/** Dónde están los ojos en cada cuadro del video de frente (scripts/clips/ojos.py). */
+const EYES: Record<Species, number[][]> = { dog: dogEyes, cuy: cuyEyes };
 
 /** Largo del perro (cola a nariz) en unidades del dibujo: así mide lo mismo que en los otros estilos. */
 const DOG_LENGTH_UNITS = 175;
@@ -366,6 +371,13 @@ export class DogVideo {
     const [hx, hy] = this.pack.links?.crown?.[name]?.[f] ?? m.head[f];
     const [nx, ny] = this.pack.links?.mouth[name]?.[f] ?? m.nose[f];
     return { head: this.toScreen(hx, hy), nose: this.toScreen(nx, ny) };
+  }
+
+  /** Los dos ojos en pantalla cuando está sentado de frente (para los lentes), o null. */
+  eyes(): { x: number; y: number }[] | null {
+    if (!this.atFront) return null;
+    const e = EYES[this.species][this.frameOf('frente')];
+    return e ? [this.toScreen(e[0], e[1]), this.toScreen(e[2], e[3])] : null;
   }
 
   /** Patas apoyadas en pantalla, en el cuadro actual (para pruebas). */

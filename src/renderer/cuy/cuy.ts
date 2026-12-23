@@ -52,6 +52,8 @@ export class Cuy {
   private flick = 0;
   private view: PetView | null = null;
   outfit: Outfit = null;
+  /** Lo que lleva puesto. De lado, el origen es donde va el gorro; de frente, entre los ojos. */
+  wear: ((ctx: CanvasRenderingContext2D, front: boolean) => void) | null = null;
 
   setCoat(coat: CuyCoat): void {
     this.look = parts(coat);
@@ -388,6 +390,7 @@ export class Cuy {
       ctx.translate(2.5, -15.6);
       ctx.rotate(-0.06);
       drawHat(ctx, this.outfit, 21, p.hop * 0.06);
+      this.wear?.(ctx, false);
     } else {
       const k = 1 - side * 2;
       ctx.scale(0.55 + 0.45 * k, 1);
@@ -426,6 +429,8 @@ export class Cuy {
       ctx.restore();
       ctx.translate(0, -15.4);
       drawHat(ctx, this.outfit, 24);
+      ctx.translate(0, 12);
+      this.wear?.(ctx, true);
     }
     ctx.restore();
   }

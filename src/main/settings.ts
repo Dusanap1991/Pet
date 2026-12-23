@@ -1,7 +1,8 @@
+import { BEDS, HEADS, KEYBOARDS } from './growth';
 import { WORK_MODES, type WorkMode } from './work';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { Ambient, Coat, CuyCoat, DogStyle, PetSize, Species } from '../shared/types';
+import type { Ambient, BedKind, Coat, CuyCoat, DogStyle, HeadKind, KeyboardKind, PetSize, Species } from '../shared/types';
 
 export interface Settings {
   size: PetSize;
@@ -50,6 +51,14 @@ export interface Settings {
   postureReminders: boolean;
   /** Cuándo se pone a escribir contigo. */
   workMode: WorkMode;
+  /** Lentes al trabajar, audífonos en las reuniones y gorro de dormir. */
+  gear: boolean;
+  head: HeadKind;
+  keyboard: KeyboardKind;
+  bed: BedKind;
+  /** Mostrar su rincón (cama, plato y juguete), y dónde: 0 = izquierda, 1 = derecha. */
+  corner: boolean;
+  cornerX: number;
   /** Primer día juntos ("AAAA-MM-DD"), para el aniversario. */
   firstDay: string;
   /** Puntos de entrenamiento (órdenes cumplidas). */
@@ -97,6 +106,12 @@ export const DEFAULT_SETTINGS: Settings = {
   speak: false,
   postureReminders: false,
   workMode: 'apps',
+  gear: true,
+  head: 'none',
+  keyboard: 'pastel',
+  bed: 'classic',
+  corner: true,
+  cornerX: 1,
   firstDay: '',
   trainingPoints: 0,
   species: 'dog',
@@ -171,6 +186,12 @@ export function sanitizeSettings(raw: unknown): Settings {
   if (typeof r.showTimer === 'boolean') out.showTimer = r.showTimer;
   if (typeof r.speak === 'boolean') out.speak = r.speak;
   if (WORK_MODES.some(([id]) => id === r.workMode)) out.workMode = r.workMode as WorkMode;
+  if (HEADS.some(({ id }) => id === r.head)) out.head = r.head as HeadKind;
+  if (KEYBOARDS.some(({ id }) => id === r.keyboard)) out.keyboard = r.keyboard as KeyboardKind;
+  if (BEDS.some(({ id }) => id === r.bed)) out.bed = r.bed as BedKind;
+  if (typeof r.gear === 'boolean') out.gear = r.gear;
+  if (typeof r.corner === 'boolean') out.corner = r.corner;
+  if (typeof r.cornerX === 'number' && r.cornerX >= 0 && r.cornerX <= 1) out.cornerX = r.cornerX;
   if (typeof r.postureReminders === 'boolean') out.postureReminders = r.postureReminders;
   if (typeof r.firstDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.firstDay)) out.firstDay = r.firstDay;
   if (typeof r.trainingPoints === 'number' && r.trainingPoints >= 0) out.trainingPoints = Math.min(1000, Math.round(r.trainingPoints));

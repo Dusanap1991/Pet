@@ -1,5 +1,6 @@
 import { SIZE_SCALE, type Coat, type PetBridge, type PetEvent, type PetReport, type PetSize } from '../shared/types';
 import { Ball } from './ball';
+import { Corner } from './corner';
 import type { DogVideo } from './dogvideo';
 import { DogView } from './dogview';
 import { Hunt, preyArt } from './hunt';
@@ -35,6 +36,7 @@ const look: { coat: Coat; outfit: 'santa' | 'witch' | 'scarf' | null } = { coat:
 
 const timerPill = new TimerPill(stage);
 const treats = new Treats(stage);
+const corner = new Corner(stage, canvas);
 
 let scale = SIZE_SCALE.m;
 let soundOn = false;
@@ -168,6 +170,8 @@ function hooks(v: DogView): DogHooks {
     carryBall: (x, y) => ball?.carry(x, y),
     dropBall: (vx) => ball?.drop(vx),
     played: onFetched,
+    corner: () => corner.spots,
+    nudgeToy: (dir) => corner.nudge(dir),
   };
 }
 
@@ -245,7 +249,8 @@ function handle(e: PetEvent): void {
       break;
     }
     case 'meal':
-      treats.serve(farSpot(), scale);
+      // En su plato, si tiene su rincón a la vista.
+      treats.serve(corner.spots?.bowl ?? farSpot(), scale);
       dog.remind('¡Comida! 🍽️', 2000);
       break;
     case 'hide': {
@@ -283,7 +288,14 @@ function handle(e: PetEvent): void {
       break;
     case 'keys':
       keysAt = performance.now();
+      effort += e.n;
       mainView.desk.press(e.n);
+      break;
+    case 'meeting':
+      dog.setInCall(e.on);
+      break;
+    case 'move-corner':
+      startMoving();
       break;
     case 'treatRain':
       startTreatRain(e.seconds);
@@ -310,6 +322,9 @@ function handle(e: PetEvent): void {
       look.coat = e.coat;
       look.outfit = e.outfit;
       mainView.setLook(e.coat, e.outfit);
+      mainView.setGear(e.head, e.gear);
+      mainView.desk.kind = e.keyboard;
+      corner.set(e.corner, e.species);
       mainView.setSpecies(e.species, e.cuyCoat);
       treats.species = e.species;
       setVoice(e.species);
@@ -561,6 +576,11 @@ window.addEventListener('pointermove', (e) => {
 
 window.addEventListener('pointerdown', (e) => {
   setCursor(e.clientX, e.clientY);
+  if (moving) {
+    e.preventDefault();
+    stopMoving(e.button === 0);
+    return;
+  }
   if (hunting()) {
     e.preventDefault();
     if (e.button === 2) hunt?.stop();
@@ -633,11 +653,11 @@ window.addEventListener('blur', endPress);
 
 /** Decide si la ventana debe atrapar clics: solo cuando el cursor está sobre un perro o la pelota. */
 function updateInteractivity(dt: number): void {
-  const under = world.cursorKnown && !hunting() && hitDog(world.cursorX, world.cursorY);
+  const under = world.cursorKnown && !hunting() && !moving && hitDog(world.cursorX, world.cursorY);
   const overBall = world.cursorKnown && !!ball && ball.hitTest(world.cursorX, world.cursorY);
   const over = under || overBall;
   dog.hovering = under && !pressing;
-  const want = hunting() || pressing || holdingBall || over;
+  const want = hunting() || !!moving || pressing || holdingBall || over;
   if (want !== interactive) {
     interactive = want;
     bridge?.setInteractive(want);
@@ -661,6 +681,31 @@ function updateInteractivity(dt: number): void {
   }
 }
 
+// ------------------------------------------------------- mover su rincón
+
+/** Mientras lo mueves: el velo que recibe el clic, y dónde estaba. */
+let moving: { veil: HTMLElement; from: number; timer: number } | null = null;
+
+function startMoving(): void {
+  if (moving || hunting() || !corner.spots) return;
+  const veil = Object.assign(document.createElement('div'), { className: 'move-veil' });
+  stage.insertBefore(veil, stage.firstChild);
+  // Si te arrepientes o te vas, no se queda atrapando clics.
+  moving = { veil, from: corner.at, timer: window.setTimeout(() => stopMoving(false), 30_000) };
+}
+
+function stopMoving(keep: boolean): void {
+  if (!moving) return;
+  clearTimeout(moving.timer);
+  moving.veil.remove();
+  if (keep) bridge?.setCorner(corner.at);
+  else corner.at = moving.from;
+  moving = null;
+  // De inmediato: que el escritorio no quede atrapando clics.
+  interactive = false;
+  bridge?.setInteractive(false);
+}
+
 // --------------------------------------------------------- trabaja contigo
 
 let working = false;
@@ -670,8 +715,36 @@ let keysAt = -1e9;
 let burst = 0;
 let nextKey = 0;
 
-function updateWork(now: number): void {
+/** Teclas por segundo para sudar, y cuántas teclas seguidas son "harto". */
+const FAST = 5.5;
+const LONG_RUN = 300;
+let fastFor = 0;
+let nextSweat = 0;
+let effort = 0;
+
+function updateWork(now: number, dt: number): void {
   dog.setWorking(working && !hunting());
+  const desk = mainView.desk;
+  if (dog.atDesk && now - keysAt < 1500) {
+    // Escribes muy rápido por un rato: le salta una gotita de sudor.
+    if (desk.rate > FAST) fastFor += dt;
+    else fastFor = Math.max(0, fastFor - dt * 2);
+    if (fastFor > 2.5 && now > nextSweat) {
+      nextSweat = now + 700 + Math.random() * 700;
+      const h = dog.headOffset();
+      const side = Math.random() < 0.5 ? -1 : 1;
+      fx.sweat(h.x + side * 20 * scale, h.y - 6 * scale, scale, side);
+    }
+  } else fastFor = 0;
+  // Paraste después de escribir harto: se estira o celebra contigo.
+  if (effort > 0 && now - keysAt > 7000) {
+    if (effort >= LONG_RUN && dog.atDesk && !solo) {
+      const stretch = Math.random() < 0.5;
+      dog.celebrateWork(stretch);
+      if (!dnd) bubble.say(stretch ? 'Uf… ¿nos estiramos un poco? 🙆' : '¡Qué manera de avanzar! 🎉', 3500);
+    }
+    effort = 0;
+  }
   if (!solo || !dog.atDesk || now - keysAt < 1500 || now < nextKey) return;
   // Ráfagas de teclas, con pausas para "pensar".
   if (burst <= 0) burst = 6 + Math.floor(Math.random() * 18);
@@ -690,10 +763,10 @@ function frame(now: number): void {
   // Con los perros quietos no hace falta dibujar a 60 cuadros por segundo.
   // (Las "z" del sueño flotan despacio: no justifican subir el ritmo.)
   const busy = treats.active || !!hunt || laserUntil > now || pressing || holdingBall || (ball?.moving ?? false) ||
-    (fx.active && !dog.sleeping);
+    (fx.active && !dog.sleeping) || !!moving;
   const sleeping = dog.sleeping;
   // Trabajando pero sin teclear: tampoco.
-  const calm = dog.calm || (dog.atDesk && !mainView.desk.typing);
+  const calm = (dog.calm && !mainView.wardrobe.changing) || ((dog.atDesk || dog.inCall) && !mainView.desk.typing);
   // En movimiento, 60 como máximo: en pantallas de 120 Hz el doble no se nota y gasta el doble.
   const minStep = busy ? 1 / 60 : sleeping ? 1 / 15 : calm ? 1 / 30 : 1 / 60;
   if (elapsed < minStep - 0.004) return;
@@ -707,7 +780,9 @@ function frame(now: number): void {
     hunt.update(dt, world.width, world.floorY, { x: world.cursorX, y: world.cursorY });
     if (!hunt.busy && !treats.hunted) hunt = null;
   }
-  updateWork(now);
+  updateWork(now, dt);
+  if (moving) corner.drag(world.cursorX, world.width, scale, mainView.species);
+  corner.update(dt, world.width, world.floorY, scale, mainView.species, dog.bedIn, treats.served);
   dog.update(dt, world);
   ball?.update(dt, world.floorY, world.width);
   fx.update(dt);

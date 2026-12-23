@@ -45,3 +45,10 @@ test('la mascota puede ser perro o cuy, cada una con sus colores', () => {
   const bad = sanitizeSettings({ species: 'gato', cuyCoat: 'verde' });
   assert.deepEqual([bad.species, bad.cuyCoat], ['dog', 'tricolor']);
 });
+
+test('sus cosas: solo acepta lo que existe y una posición dentro de la pantalla', () => {
+  const ok = sanitizeSettings({ head: 'crown', keyboard: 'rgb', bed: 'cloud', corner: false, cornerX: 0.25, gear: false });
+  assert.deepEqual([ok.head, ok.keyboard, ok.bed, ok.corner, ok.cornerX, ok.gear], ['crown', 'rgb', 'cloud', false, 0.25, false]);
+  const bad = sanitizeSettings({ head: 'casco', keyboard: 3, bed: null, corner: 'si', cornerX: 4, gear: 1 });
+  assert.deepEqual([bad.head, bad.keyboard, bad.bed, bad.corner, bad.cornerX, bad.gear], ['none', 'pastel', 'classic', true, 1, true]);
+});
